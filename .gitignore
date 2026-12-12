@@ -22,3 +22,6 @@ dist/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Journal du nettoyage
+logs/

@@ -1,12 +1,18 @@
 """Lance toutes les catégories du scanner et affiche un tableau récapitulatif.
 
-Aucun fichier n'est supprimé : on mesure seulement.
-Usage : python scan.py
+Usage :
+    python scan.py              analyse seulement, rien n'est supprimé
+    python scan.py --nettoyer   analyse, puis nettoyage interactif :
+                                choix des catégories, simulation, confirmation
 """
 
+import argparse
 import time
 
 from scanner import corbeille, gros_fichiers, navigateurs, telechargements, temp
+from scanner.nettoyeur import Bilan, nettoyer, vider_corbeille
+from scanner.resultat import Resultat
+from scanner.securite import NiveauRisque
 from scanner.utils import formater_taille
 
 # Ordre d'affichage des catégories : (nom, module)
@@ -18,35 +24,190 @@ CATEGORIES = [
     (gros_fichiers.CATEGORIE, gros_fichiers),
 ]
 
+# En simulation, nombre maximal de fichiers listés à l'écran
+# (la liste complète est dans logs/nettoyage.log).
+MAX_LIGNES_SIMULATION = 50
 
-def main() -> None:
-    """Analyse chaque catégorie puis affiche le tableau."""
-    lignes = []  # (catégorie, nombre de fichiers, taille totale)
+
+def analyser_tout() -> list[tuple[str, NiveauRisque, list[Resultat]]]:
+    """Analyse chaque catégorie : renvoie (nom, risque, résultats) par catégorie."""
+    analyses = []
     for nom, module in CATEGORIES:
         print(f"Analyse : {nom}...", flush=True)
         debut = time.perf_counter()
         resultats = module.analyser()
-        duree = time.perf_counter() - debut
-        nb = sum(r.nb_fichiers for r in resultats)
-        taille = sum(r.taille for r in resultats)
-        lignes.append((nom, nb, taille))
-        print(f"  -> terminé en {duree:.1f} s")
+        print(f"  -> terminé en {time.perf_counter() - debut:.1f} s")
+        analyses.append((nom, module.RISQUE, resultats))
+    return analyses
 
-    # Largeurs des colonnes
-    l_nom, l_nb, l_taille = 25, 10, 12
-    separateur = "-" * (l_nom + l_nb + l_taille + 4)
+
+def afficher_tableau(analyses, numeroter: bool = False) -> None:
+    """Affiche le tableau des catégories (avec numéros et risque si demandé)."""
+    l_num = 4 if numeroter else 0
+    l_nom, l_nb, l_taille, l_risque = 25, 10, 12, 18
+    largeur = l_num + l_nom + l_nb + l_taille + 4 + (l_risque + 2 if numeroter else 0)
+    separateur = "-" * largeur
+
+    def ligne(num, nom, nb, taille, risque):
+        debut = f"{num:<{l_num}}" if numeroter else ""
+        fin = f"  {risque:<{l_risque}}" if numeroter else ""
+        return f"{debut}{nom:<{l_nom}}  {nb:>{l_nb}}  {taille:>{l_taille}}{fin}"
 
     print()
-    print(f"{'Catégorie':<{l_nom}}  {'Fichiers':>{l_nb}}  {'Taille':>{l_taille}}")
+    print(ligne("N°", "Catégorie", "Fichiers", "Taille", "Risque"))
     print(separateur)
-    for nom, nb, taille in lignes:
-        print(f"{nom:<{l_nom}}  {nb:>{l_nb}}  {formater_taille(taille):>{l_taille}}")
+    for i, (nom, risque, resultats) in enumerate(analyses, start=1):
+        nb = sum(r.nb_fichiers for r in resultats)
+        taille = formater_taille(sum(r.taille for r in resultats))
+        print(ligne(f"{i}.", nom, nb, taille, risque.value))
     print(separateur)
-    total_nb = sum(nb for _, nb, _ in lignes)
-    total_taille = sum(t for _, _, t in lignes)
-    print(
-        f"{'TOTAL':<{l_nom}}  {total_nb:>{l_nb}}  {formater_taille(total_taille):>{l_taille}}"
+    total_nb = sum(r.nb_fichiers for _, _, res in analyses for r in res)
+    total_taille = sum(r.taille for _, _, res in analyses for r in res)
+    print(ligne("", "TOTAL", total_nb, formater_taille(total_taille), ""))
+
+
+# --- Nettoyage interactif -------------------------------------------------------
+def choisir_categories(analyses) -> list[int]:
+    """Demande les catégories à nettoyer ; renvoie leurs indices (base 0).
+
+    - Entrée vide : les catégories SUR (et non vides) sont choisies par défaut.
+    - Les catégories A_VERIFIER ne sont prises que si l'utilisateur les tape.
+    - Les catégories SIGNALE_SEULEMENT sont toujours refusées.
+    """
+    par_defaut = [
+        i for i, (_, risque, res) in enumerate(analyses)
+        if risque is NiveauRisque.SUR and res
+    ]
+    texte_defaut = ",".join(str(i + 1) for i in par_defaut) or "aucune"
+
+    while True:
+        print()
+        print("Catégories à nettoyer : numéros séparés par des virgules.")
+        print(f"Entrée vide = catégories sûres ({texte_defaut}). « 0 » = aucune.")
+        reponse = input("Votre choix : ").strip()
+        if reponse == "":
+            return par_defaut
+        if reponse == "0":
+            return []
+
+        choix, valide = [], True
+        for morceau in reponse.replace(" ", "").split(","):
+            if not morceau.isdigit() or not 1 <= int(morceau) <= len(analyses):
+                print(f"  « {morceau} » n'est pas un numéro valide.")
+                valide = False
+                continue
+            i = int(morceau) - 1
+            nom, risque, res = analyses[i]
+            if not risque.supprimable:
+                print(f"  « {nom} » est signalé seulement : jamais nettoyé.")
+                valide = False
+            elif not res:
+                print(f"  « {nom} » est vide : rien à nettoyer.")
+            elif i not in choix:
+                choix.append(i)
+        if valide:
+            return choix
+
+
+def _afficheur_limite():
+    """Crée une fonction d'affichage qui s'arrête après MAX_LIGNES_SIMULATION."""
+    compteur = {"n": 0}
+
+    def afficher(texte: str) -> None:
+        compteur["n"] += 1
+        if compteur["n"] <= MAX_LIGNES_SIMULATION:
+            print(texte)
+        elif compteur["n"] == MAX_LIGNES_SIMULATION + 1:
+            print("  ... (liste complète dans logs/nettoyage.log)")
+
+    return afficher
+
+
+def afficher_bilan(bilan: Bilan) -> None:
+    """Affiche un bilan de nettoyage ou de simulation."""
+    verbe = "seraient envoyés" if bilan.simulation else "envoyés"
+    print(f"  Fichiers {verbe} à la corbeille : {bilan.nb_envoyes}")
+    libere = "Espace qui serait libéré" if bilan.simulation else "Espace libéré"
+    print(f"  {libere} : {formater_taille(bilan.espace_libere)}")
+    if bilan.ignores:
+        print(f"  Fichiers ignorés : {len(bilan.ignores)}")
+        for raison, nb in bilan.par_raison().items():
+            print(f"    - {nb} : {raison.value}")
+
+
+def confirmer(question: str) -> bool:
+    """Vrai seulement si l'utilisateur tape exactement « oui »."""
+    return input(f"{question} Tapez « oui » pour confirmer : ").strip().lower() == "oui"
+
+
+def nettoyage_interactif(analyses) -> None:
+    """Choix des catégories, simulation, confirmation(s), puis nettoyage."""
+    afficher_tableau(analyses, numeroter=True)
+    indices = choisir_categories(analyses)
+    if not indices:
+        print("Aucune catégorie choisie : rien n'est fait.")
+        return
+
+    vider = any(analyses[i][0] == corbeille.CATEGORIE for i in indices)
+    a_nettoyer = [
+        r for i in indices if analyses[i][0] != corbeille.CATEGORIE
+        for r in analyses[i][2]
+    ]
+
+    # 1. Simulation : rien n'est touché.
+    print("\n=== SIMULATION (aucun fichier n'est touché) ===")
+    simulation = nettoyer(a_nettoyer, simulation=True, afficher=_afficheur_limite())
+    afficher_bilan(simulation)
+    if vider:
+        contenu = next(res for n, _, res in analyses if n == corbeille.CATEGORIE)
+        nb = sum(r.nb_fichiers for r in contenu)
+        taille = formater_taille(sum(r.taille for r in contenu))
+        print(f"  Corbeille : {nb} éléments ({taille}) seraient supprimés DÉFINITIVEMENT.")
+
+    if simulation.nb_envoyes == 0 and not vider:
+        print("Rien à nettoyer.")
+        return
+
+    # 2. Confirmation finale.
+    print()
+    if not confirmer("Lancer le nettoyage réel ?"):
+        print("Annulé : rien n'a été touché.")
+        return
+
+    # 3. Corbeille d'abord, avec une 2e confirmation : ainsi les fichiers
+    #    envoyés à la corbeille juste après restent récupérables.
+    if vider:
+        print()
+        print("ATTENTION : vider la corbeille est DÉFINITIF et IRRÉVERSIBLE.")
+        print("Les fichiers qu'elle contient ne pourront plus être récupérés.")
+        if confirmer("Vider définitivement la corbeille ?"):
+            if vider_corbeille(confirme=True):
+                print("  Corbeille vidée.")
+            else:
+                print("  Échec du vidage de la corbeille (voir le journal).")
+        else:
+            print("  Corbeille conservée.")
+
+    # 4. Envoi des fichiers à la corbeille.
+    if a_nettoyer:
+        print("\n=== NETTOYAGE ===")
+        afficher_bilan(nettoyer(a_nettoyer, simulation=False))
+    print("Détail de chaque action : logs/nettoyage.log")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Analyse (et nettoie) le PC.")
+    parser.add_argument(
+        "--nettoyer", action="store_true",
+        help="après l'analyse, propose un nettoyage (simulation puis confirmation)",
     )
+    args = parser.parse_args()
+
+    analyses = analyser_tout()
+    if args.nettoyer:
+        nettoyage_interactif(analyses)
+    else:
+        afficher_tableau(analyses)
 
 
 if __name__ == "__main__":
