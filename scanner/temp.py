@@ -5,9 +5,11 @@ import tempfile
 from pathlib import Path
 
 from scanner.resultat import Resultat
+from scanner.securite import NiveauRisque
 from scanner.utils import resultats_dossier
 
 CATEGORIE = "Fichiers temporaires"
+RISQUE = NiveauRisque.SUR
 
 
 def dossiers_par_defaut() -> list[Path]:
@@ -36,5 +38,5 @@ def analyser(dossiers: list[Path] | None = None) -> list[Resultat]:
         if cle in deja_vus:
             continue
         deja_vus.add(cle)
-        resultats.extend(resultats_dossier(dossier, CATEGORIE))
+        resultats.extend(resultats_dossier(dossier, CATEGORIE, RISQUE))
     return resultats

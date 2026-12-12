@@ -7,9 +7,12 @@ exclus : leurs gros fichiers sont utiles au fonctionnement des programmes.
 from pathlib import Path
 
 from scanner.resultat import Resultat
+from scanner.securite import NiveauRisque
 from scanner.utils import resultats_dossier
 
 CATEGORIE = "Gros fichiers"
+# Jamais cochés ni supprimés automatiquement : seulement affichés.
+RISQUE = NiveauRisque.SIGNALE_SEULEMENT
 SEUIL_PAR_DEFAUT = 500 * 1024 * 1024  # 500 Mo en octets
 EXCLUSIONS = {"AppData", ".venv"}
 
@@ -27,7 +30,7 @@ def analyser(
         dossier = Path.home()
 
     resultats = resultats_dossier(
-        dossier, CATEGORIE, EXCLUSIONS, garder=lambda infos: infos.st_size > seuil
+        dossier, CATEGORIE, RISQUE, EXCLUSIONS, garder=lambda infos: infos.st_size > seuil
     )
     # Les plus gros en premier : plus pratique à lire.
     resultats.sort(key=lambda r: r.taille, reverse=True)

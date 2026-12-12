@@ -10,11 +10,23 @@ Projet d'apprentissage : l'utilisateur est étudiant, explique brièvement chaqu
 2. **Toujours `send2trash`** : utiliser `send2trash.send2trash()` pour envoyer à la
    corbeille. Ne jamais utiliser `os.remove`, `os.unlink`, `shutil.rmtree`,
    `Path.unlink` ou toute autre suppression définitive.
-3. **Dossiers interdits** :
+   - **Seule exception : la corbeille.** On ne peut pas envoyer la corbeille à
+     la corbeille : son vidage passe par `SHEmptyRecycleBin` (shell32), et
+     uniquement après une **confirmation séparée** qui avertit clairement que
+     l'opération est **définitive** et irréversible.
+3. **Dossiers interdits** (vérifiés par `scanner.securite.est_sur()`) :
    - Ne jamais toucher `C:\Windows`, **sauf** `C:\Windows\Temp`.
-   - Ne jamais toucher `C:\Program Files` ni `C:\Program Files (x86)`.
+   - Ne jamais toucher `C:\Program Files`, `C:\Program Files (x86)`,
+     `C:\ProgramData`, ni un dossier `System32`.
+   - Ne jamais toucher `AppData`, **sauf** `%TEMP%` et les dossiers de cache
+     précis des navigateurs (définis dans `securite.py`).
+   - Ne jamais proposer une racine : `C:\` ou le dossier utilisateur entier.
    - Vérifier les chemins après résolution (`Path.resolve()`) pour éviter les
      contournements par liens symboliques ou `..`.
+4. **Niveaux de risque** : chaque `Resultat` a un `risque` (`NiveauRisque`).
+   `SUR` peut être pré-coché ; `A_VERIFIER` jamais pré-coché ;
+   `SIGNALE_SEULEMENT` (gros fichiers) n'est jamais coché ni supprimé
+   automatiquement.
 
 ## Conventions de code
 

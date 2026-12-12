@@ -13,12 +13,19 @@ import os
 from pathlib import Path
 
 from scanner.resultat import Resultat
+from scanner.securite import (
+    CACHE_FIREFOX,
+    CACHES_CHROMIUM,
+    DOSSIER_FIREFOX,
+    DOSSIERS_CHROMIUM,
+    NiveauRisque,
+)
 from scanner.utils import resultats_dossier
 
 CATEGORIE = "Cache des navigateurs"
-
-# Noms exacts des sous-dossiers de cache dans un profil Chromium (Chrome, Edge)
-_CACHES_CHROMIUM = ["Cache", "Code Cache", "GPUCache"]
+RISQUE = NiveauRisque.SUR
+# Les noms des dossiers de cache sont définis dans securite.py, pour que
+# les caches scannés ici soient exactement ceux autorisés par est_sur().
 
 
 def dossiers_cache(local_appdata: Path | None = None) -> list[Path]:
@@ -33,20 +40,18 @@ def dossiers_cache(local_appdata: Path | None = None) -> list[Path]:
     caches: list[Path] = []
 
     # Chrome et Edge reposent tous deux sur Chromium : même organisation.
-    for donnees in [
-        local_appdata / "Google" / "Chrome" / "User Data",
-        local_appdata / "Microsoft" / "Edge" / "User Data",
-    ]:
+    for dossier in DOSSIERS_CHROMIUM:
+        donnees = local_appdata.joinpath(*dossier)
         # Chaque sous-dossier de « User Data » peut être un profil
         # (« Default », « Profile 1 », ...).
         for profil in _sous_dossiers(donnees):
-            for nom in _CACHES_CHROMIUM:
+            for nom in CACHES_CHROMIUM:
                 if (profil / nom).is_dir():
                     caches.append(profil / nom)
 
-    for profil in _sous_dossiers(local_appdata / "Mozilla" / "Firefox" / "Profiles"):
-        if (profil / "cache2").is_dir():
-            caches.append(profil / "cache2")
+    for profil in _sous_dossiers(local_appdata.joinpath(*DOSSIER_FIREFOX)):
+        if (profil / CACHE_FIREFOX).is_dir():
+            caches.append(profil / CACHE_FIREFOX)
 
     return caches
 
@@ -63,5 +68,5 @@ def analyser(local_appdata: Path | None = None) -> list[Resultat]:
     """Liste les fichiers présents dans les caches des navigateurs."""
     resultats: list[Resultat] = []
     for cache in dossiers_cache(local_appdata):
-        resultats.extend(resultats_dossier(cache, CATEGORIE))
+        resultats.extend(resultats_dossier(cache, CATEGORIE, RISQUE))
     return resultats

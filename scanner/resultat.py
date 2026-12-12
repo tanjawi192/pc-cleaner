@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from scanner.securite import NiveauRisque
+
 
 @dataclass(frozen=True)
 class Resultat:
@@ -20,6 +22,8 @@ class Resultat:
         date_modif : date de dernière modification, ou None si elle n'a
             pas de sens (ex. : la corbeille vue comme un tout).
         categorie : nom lisible de la catégorie (ex. "Fichiers temporaires").
+        risque : niveau de risque de la catégorie (SUR, A_VERIFIER ou
+            SIGNALE_SEULEMENT) ; décide si l'élément peut être coché.
         nb_fichiers : nombre de fichiers représentés (1 pour un fichier
             seul, davantage pour un ensemble comme la corbeille).
     """
@@ -28,4 +32,5 @@ class Resultat:
     taille: int
     date_modif: datetime | None
     categorie: str
+    risque: NiveauRisque
     nb_fichiers: int = 1

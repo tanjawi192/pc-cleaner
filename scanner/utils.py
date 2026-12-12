@@ -2,8 +2,9 @@
 
 - parcours de dossiers tolérant aux erreurs (fichiers verrouillés, accès refusé) ;
 - calcul de la taille d'un dossier ;
-- formatage d'une taille en texte lisible ;
-- vérification qu'un chemin n'est pas dans un dossier interdit.
+- formatage d'une taille en texte lisible.
+
+La vérification des chemins interdits est dans securite.py.
 """
 
 import os
@@ -12,43 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from scanner.resultat import Resultat
-
-# --- Dossiers interdits (voir règles de sécurité dans CLAUDE.md) -------------
-_DOSSIER_WINDOWS = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-_DOSSIERS_INTERDITS = [
-    _DOSSIER_WINDOWS,
-    Path(os.environ.get("ProgramFiles", r"C:\Program Files")),
-    Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")),
-]
-# Seule exception autorisée à l'intérieur de C:\Windows
-_EXCEPTIONS_AUTORISEES = [_DOSSIER_WINDOWS / "Temp"]
-
-
-def _normaliser(chemin: Path) -> Path:
-    """Met un chemin en minuscules : Windows ne distingue pas la casse."""
-    return Path(os.path.normcase(chemin))
-
-
-def est_chemin_autorise(chemin: Path) -> bool:
-    """Indique si un chemin peut être proposé au nettoyage.
-
-    Le chemin est d'abord résolu (liens symboliques et « .. » suivis) pour
-    qu'on ne puisse pas contourner l'interdiction par un détour.
-    """
-    try:
-        reel = _normaliser(Path(chemin).resolve())
-    except OSError:
-        # Impossible de savoir où mène le chemin : par prudence, on refuse.
-        return False
-
-    for exception in _EXCEPTIONS_AUTORISEES:
-        if reel.is_relative_to(_normaliser(exception)):
-            return True
-    for interdit in _DOSSIERS_INTERDITS:
-        if reel.is_relative_to(_normaliser(interdit)):
-            return False
-    return True
-
+from scanner.securite import NiveauRisque, est_sur
 
 # --- Parcours de dossiers -----------------------------------------------------
 def lister_fichiers(
@@ -109,12 +74,14 @@ def taille_dossier(dossier: Path) -> int:
 def resultats_dossier(
     dossier: Path,
     categorie: str,
+    risque: NiveauRisque,
     exclusions: set[str] | None = None,
     garder: Callable[[os.stat_result], bool] | None = None,
 ) -> list[Resultat]:
     """Crée un Resultat pour chaque fichier autorisé contenu dans un dossier.
 
     Args:
+        risque : niveau de risque à attribuer à chaque Resultat.
         garder : fonction optionnelle qui reçoit les infos d'un fichier
             (taille, dates...) et renvoie True s'il faut le garder. Elle est
             appliquée AVANT la vérification du chemin, qui est plus coûteuse.
@@ -123,7 +90,7 @@ def resultats_dossier(
     for chemin, infos in lister_fichiers(dossier, exclusions):
         if garder is not None and not garder(infos):
             continue
-        if not est_chemin_autorise(chemin):
+        if not est_sur(chemin):
             continue
         resultats.append(
             Resultat(
@@ -131,6 +98,7 @@ def resultats_dossier(
                 taille=infos.st_size,
                 date_modif=datetime.fromtimestamp(infos.st_mtime),
                 categorie=categorie,
+                risque=risque,
             )
         )
     return resultats

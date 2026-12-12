@@ -10,8 +10,11 @@ import ctypes
 from pathlib import Path
 
 from scanner.resultat import Resultat
+from scanner.securite import NiveauRisque
 
 CATEGORIE = "Corbeille"
+# Vider la corbeille est définitif : l'utilisateur doit vérifier avant.
+RISQUE = NiveauRisque.A_VERIFIER
 
 
 class _SHQUERYRBINFO(ctypes.Structure):
@@ -47,6 +50,7 @@ def analyser() -> list[Resultat]:
             taille=infos.i64Size,
             date_modif=None,  # pas de date unique pour un ensemble
             categorie=CATEGORIE,
+            risque=RISQUE,
             nb_fichiers=infos.i64NumItems,
         )
     ]

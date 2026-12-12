@@ -6,9 +6,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from scanner.resultat import Resultat
+from scanner.securite import NiveauRisque
 from scanner.utils import resultats_dossier
 
 CATEGORIE = "Vieux téléchargements"
+RISQUE = NiveauRisque.A_VERIFIER
 JOURS_PAR_DEFAUT = 90
 
 # Identifiant Windows du dossier « Téléchargements » (FOLDERID_Downloads)
@@ -42,5 +44,5 @@ def analyser(
     # st_mtime est un « timestamp » : nombre de secondes depuis 1970.
     limite = (datetime.now() - timedelta(days=jours)).timestamp()
     return resultats_dossier(
-        dossier, CATEGORIE, garder=lambda infos: infos.st_mtime < limite
+        dossier, CATEGORIE, RISQUE, garder=lambda infos: infos.st_mtime < limite
     )

@@ -5,7 +5,8 @@ import time
 from pathlib import Path
 
 from scanner import gros_fichiers, navigateurs, telechargements
-from scanner.utils import est_chemin_autorise, formater_taille, taille_dossier
+from scanner.securite import NiveauRisque
+from scanner.utils import formater_taille, taille_dossier
 
 
 def _creer(chemin: Path, taille: int) -> Path:
@@ -32,13 +33,6 @@ def test_taille_dossier_inexistant(tmp_path):
     assert taille_dossier(tmp_path / "absent") == 0
 
 
-def test_dossiers_interdits():
-    assert not est_chemin_autorise(Path(r"C:\Windows\System32\kernel32.dll"))
-    assert not est_chemin_autorise(Path(r"C:\Program Files\x.exe"))
-    assert not est_chemin_autorise(Path(r"C:\Windows\Temp\..\System32"))
-    assert est_chemin_autorise(Path(r"C:\Windows\Temp\x.tmp"))
-
-
 def test_gros_fichiers_exclut_appdata_et_venv(tmp_path):
     _creer(tmp_path / "gros.bin", 2000)
     _creer(tmp_path / "petit.bin", 10)
@@ -46,6 +40,7 @@ def test_gros_fichiers_exclut_appdata_et_venv(tmp_path):
     _creer(tmp_path / ".venv" / "gros.bin", 2000)
     resultats = gros_fichiers.analyser(tmp_path, seuil=1000)
     assert [r.chemin.name for r in resultats] == ["gros.bin"]
+    assert resultats[0].risque is NiveauRisque.SIGNALE_SEULEMENT
     assert resultats[0].chemin.parent == tmp_path
 
 
@@ -56,6 +51,7 @@ def test_telechargements_anciens(tmp_path):
     os.utime(ancien, (il_y_a_100_jours, il_y_a_100_jours))
     resultats = telechargements.analyser(tmp_path, jours=90)
     assert [r.chemin.name for r in resultats] == ["ancien.zip"]
+    assert resultats[0].risque is NiveauRisque.A_VERIFIER
 
 
 def test_navigateurs_seulement_les_caches(tmp_path):
@@ -67,3 +63,4 @@ def test_navigateurs_seulement_les_caches(tmp_path):
     resultats = navigateurs.analyser(tmp_path)
     noms = sorted(r.chemin.name for r in resultats)
     assert noms == ["data_1", "x"]
+    assert all(r.risque is NiveauRisque.SUR for r in resultats)
