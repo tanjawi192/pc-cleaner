@@ -6,7 +6,7 @@ from pathlib import Path
 
 from scanner.resultat import Resultat
 from scanner.securite import NiveauRisque
-from scanner.utils import resultats_dossier
+from scanner.utils import Progression, Suivi, resultats_dossier
 
 CATEGORIE = "Fichiers temporaires"
 RISQUE = NiveauRisque.SUR
@@ -19,16 +19,19 @@ def dossiers_par_defaut() -> list[Path]:
     return dossiers
 
 
-def analyser(dossiers: list[Path] | None = None) -> list[Resultat]:
+def analyser(dossiers: list[Path] | None = None,
+             progression: Progression | None = None) -> list[Resultat]:
     """Liste les fichiers des dossiers temporaires.
 
     Args:
         dossiers : dossiers à analyser (par défaut ceux du système) ;
             paramètre utile pour les tests avec un dossier temporaire.
+        progression : callback optionnel appelé avec (fichiers examinés, total).
     """
     if dossiers is None:
         dossiers = dossiers_par_defaut()
 
+    suivi = Suivi(progression)
     resultats: list[Resultat] = []
     deja_vus: set[str] = set()
     for dossier in dossiers:
@@ -38,5 +41,6 @@ def analyser(dossiers: list[Path] | None = None) -> list[Resultat]:
         if cle in deja_vus:
             continue
         deja_vus.add(cle)
-        resultats.extend(resultats_dossier(dossier, CATEGORIE, RISQUE))
+        resultats.extend(resultats_dossier(dossier, CATEGORIE, RISQUE, suivi=suivi))
+    suivi.terminer()
     return resultats

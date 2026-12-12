@@ -64,3 +64,33 @@ def test_navigateurs_seulement_les_caches(tmp_path):
     noms = sorted(r.chemin.name for r in resultats)
     assert noms == ["data_1", "x"]
     assert all(r.risque is NiveauRisque.SUR for r in resultats)
+
+
+# --- Progression de l'analyse ---------------------------------------------------
+def test_analyse_progression_jusqu_au_total(tmp_path):
+    # 1100 fichiers examinés (dont 1 seul gros) : la progression compte les
+    # fichiers EXAMINÉS, pas seulement ceux retenus.
+    for i in range(1099):
+        _creer(tmp_path / f"d{i % 7}" / f"petit{i}.bin", 1)
+    _creer(tmp_path / "gros.bin", 2000)
+    appels = []
+
+    resultats = gros_fichiers.analyser(
+        tmp_path, seuil=1000, progression=lambda fait, total: appels.append((fait, total))
+    )
+
+    assert len(resultats) == 1
+    # Pendant le parcours, le total est inconnu (None)...
+    assert all(total is None for _, total in appels[:-1])
+    assert len(appels) >= 2  # appelée régulièrement
+    # ... et le dernier appel donne le total réel.
+    assert appels[-1] == (1100, 1100)
+
+
+def test_analyse_progression_sur_tous_les_modules(tmp_path):
+    # Chaque module accepte le même paramètre progression et termine par un appel.
+    for module, args in [(gros_fichiers, (tmp_path,)), (telechargements, (tmp_path,)),
+                         (navigateurs, (tmp_path,))]:
+        appels = []
+        module.analyser(*args, progression=lambda f, t: appels.append((f, t)))
+        assert appels == [(0, 0)]  # dossier vide : 0 fichier examiné

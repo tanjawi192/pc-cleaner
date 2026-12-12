@@ -11,6 +11,7 @@ from pathlib import Path
 
 from scanner.resultat import Resultat
 from scanner.securite import NiveauRisque
+from scanner.utils import Progression
 
 CATEGORIE = "Corbeille"
 # Vider la corbeille est définitif : l'utilisateur doit vérifier avant.
@@ -27,10 +28,14 @@ class _SHQUERYRBINFO(ctypes.Structure):
     ]
 
 
-def analyser() -> list[Resultat]:
+def analyser(progression: Progression | None = None) -> list[Resultat]:
     """Renvoie un seul Resultat représentant toute la corbeille (tous disques).
 
     Renvoie une liste vide si la corbeille est vide ou si Windows ne répond pas.
+
+    Args:
+        progression : accepté pour avoir la même forme que les autres modules ;
+            jamais appelé, car Windows répond en une seule fois.
     """
     infos = _SHQUERYRBINFO()
     infos.cbSize = ctypes.sizeof(infos)

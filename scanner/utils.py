@@ -15,9 +15,51 @@ from pathlib import Path
 from scanner.resultat import Resultat
 from scanner.securite import NiveauRisque, est_sur
 
+# --- Progression --------------------------------------------------------------
+# Type d'une fonction de rappel (« callback ») de progression : elle reçoit
+# (fait, total). total vaut None quand on ne le connaît pas encore (pendant
+# une analyse, on découvre les fichiers au fur et à mesure).
+Progression = Callable[[int, int | None], None]
+
+# Nombre d'éléments traités entre deux appels du callback : l'appeler pour
+# chaque fichier ralentirait inutilement (et ferait clignoter l'affichage).
+INTERVALLE_PROGRESSION = 500
+
+
+class Suivi:
+    """Compte les éléments traités et appelle le callback de temps en temps.
+
+    Si aucun callback n'est donné (progression=None), il ne fait rien :
+    le code qui l'utilise n'a donc pas besoin de tester ce cas.
+    """
+
+    def __init__(self, progression: Progression | None, total: int | None = None,
+                 intervalle: int = INTERVALLE_PROGRESSION):
+        self.progression = progression
+        self.total = total
+        self.intervalle = intervalle
+        self.fait = 0
+        self._dernier_appel = 0
+
+    def avancer(self, n: int = 1) -> None:
+        """Ajoute n éléments traités ; prévient le callback tous les `intervalle`."""
+        self.fait += n
+        if self.fait - self._dernier_appel >= self.intervalle:
+            self._appeler(self.total)
+
+    def terminer(self) -> None:
+        """Dernier appel : (fait, total). Si le total était inconnu, c'est `fait`."""
+        self._appeler(self.total if self.total is not None else self.fait)
+
+    def _appeler(self, total: int | None) -> None:
+        self._dernier_appel = self.fait
+        if self.progression is not None:
+            self.progression(self.fait, total)
+
+
 # --- Parcours de dossiers -----------------------------------------------------
 def lister_fichiers(
-    dossier: Path, exclusions: set[str] | None = None
+    dossier: Path, exclusions: set[str] | None = None, suivi: Suivi | None = None
 ) -> Iterator[tuple[Path, os.stat_result]]:
     """Parcourt récursivement un dossier et renvoie (chemin, infos) par fichier.
 
@@ -29,6 +71,7 @@ def lister_fichiers(
         dossier : dossier de départ.
         exclusions : noms de sous-dossiers à ne pas explorer (ex. {"AppData"}),
             comparés sans tenir compte de la casse.
+        suivi : compteur de progression optionnel, avancé à chaque fichier vu.
     """
     exclus = {nom.lower() for nom in (exclusions or set())}
 
@@ -44,6 +87,8 @@ def lister_fichiers(
             if nom.lower() not in exclus and not _est_lien(racine / nom)
         ]
         for nom in fichiers:
+            if suivi is not None:
+                suivi.avancer()
             chemin = racine / nom
             try:
                 infos = chemin.stat(follow_symlinks=False)
@@ -77,6 +122,7 @@ def resultats_dossier(
     risque: NiveauRisque,
     exclusions: set[str] | None = None,
     garder: Callable[[os.stat_result], bool] | None = None,
+    suivi: Suivi | None = None,
 ) -> list[Resultat]:
     """Crée un Resultat pour chaque fichier autorisé contenu dans un dossier.
 
@@ -85,9 +131,10 @@ def resultats_dossier(
         garder : fonction optionnelle qui reçoit les infos d'un fichier
             (taille, dates...) et renvoie True s'il faut le garder. Elle est
             appliquée AVANT la vérification du chemin, qui est plus coûteuse.
+        suivi : compteur de progression optionnel (fichiers examinés).
     """
     resultats = []
-    for chemin, infos in lister_fichiers(dossier, exclusions):
+    for chemin, infos in lister_fichiers(dossier, exclusions, suivi):
         if garder is not None and not garder(infos):
             continue
         if not est_sur(chemin):

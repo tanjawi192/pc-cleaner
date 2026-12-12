@@ -20,7 +20,7 @@ from scanner.securite import (
     DOSSIERS_CHROMIUM,
     NiveauRisque,
 )
-from scanner.utils import resultats_dossier
+from scanner.utils import Progression, Suivi, resultats_dossier
 
 CATEGORIE = "Cache des navigateurs"
 RISQUE = NiveauRisque.SUR
@@ -64,9 +64,16 @@ def _sous_dossiers(dossier: Path) -> list[Path]:
         return []
 
 
-def analyser(local_appdata: Path | None = None) -> list[Resultat]:
-    """Liste les fichiers présents dans les caches des navigateurs."""
+def analyser(local_appdata: Path | None = None,
+             progression: Progression | None = None) -> list[Resultat]:
+    """Liste les fichiers présents dans les caches des navigateurs.
+
+    Args:
+        progression : callback optionnel appelé avec (fichiers examinés, total).
+    """
+    suivi = Suivi(progression)
     resultats: list[Resultat] = []
     for cache in dossiers_cache(local_appdata):
-        resultats.extend(resultats_dossier(cache, CATEGORIE, RISQUE))
+        resultats.extend(resultats_dossier(cache, CATEGORIE, RISQUE, suivi=suivi))
+    suivi.terminer()
     return resultats

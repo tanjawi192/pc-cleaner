@@ -8,7 +8,7 @@ from pathlib import Path
 
 from scanner.resultat import Resultat
 from scanner.securite import NiveauRisque
-from scanner.utils import resultats_dossier
+from scanner.utils import Progression, Suivi, resultats_dossier
 
 CATEGORIE = "Gros fichiers"
 # Jamais cochés ni supprimés automatiquement : seulement affichés.
@@ -18,20 +18,26 @@ EXCLUSIONS = {"AppData", ".venv"}
 
 
 def analyser(
-    dossier: Path | None = None, seuil: int = SEUIL_PAR_DEFAUT
+    dossier: Path | None = None,
+    seuil: int = SEUIL_PAR_DEFAUT,
+    progression: Progression | None = None,
 ) -> list[Resultat]:
     """Liste les fichiers dont la taille dépasse `seuil` octets.
 
     Args:
         dossier : dossier à parcourir (par défaut le dossier utilisateur).
         seuil : taille minimale en octets.
+        progression : callback optionnel appelé avec (fichiers examinés, total).
     """
     if dossier is None:
         dossier = Path.home()
 
+    suivi = Suivi(progression)
     resultats = resultats_dossier(
-        dossier, CATEGORIE, RISQUE, EXCLUSIONS, garder=lambda infos: infos.st_size > seuil
+        dossier, CATEGORIE, RISQUE, EXCLUSIONS,
+        garder=lambda infos: infos.st_size > seuil, suivi=suivi,
     )
+    suivi.terminer()
     # Les plus gros en premier : plus pratique à lire.
     resultats.sort(key=lambda r: r.taille, reverse=True)
     return resultats

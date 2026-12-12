@@ -29,13 +29,25 @@ CATEGORIES = [
 MAX_LIGNES_SIMULATION = 50
 
 
+def afficher_progression(fait: int, total: int | None) -> None:
+    """Callback de progression pour le terminal : « 3200 / 12733 fichiers ».
+
+    Le « \\r » ramène le curseur en début de ligne : chaque appel réécrit la
+    même ligne au lieu d'en ajouter une nouvelle. Si le total est inconnu
+    (None, pendant une analyse), on affiche seulement le nombre de fichiers vus.
+    """
+    texte = f"{fait} fichiers examinés" if total is None else f"{fait} / {total} fichiers"
+    print(f"\r  {texte}   ", end="", flush=True)
+
+
 def analyser_tout() -> list[tuple[str, NiveauRisque, list[Resultat]]]:
     """Analyse chaque catégorie : renvoie (nom, risque, résultats) par catégorie."""
     analyses = []
     for nom, module in CATEGORIES:
         print(f"Analyse : {nom}...", flush=True)
         debut = time.perf_counter()
-        resultats = module.analyser()
+        resultats = module.analyser(progression=afficher_progression)
+        print()  # termine la ligne de progression
         print(f"  -> terminé en {time.perf_counter() - debut:.1f} s")
         analyses.append((nom, module.RISQUE, resultats))
     return analyses
@@ -127,8 +139,11 @@ def afficher_bilan(bilan: Bilan) -> None:
     """Affiche un bilan de nettoyage ou de simulation."""
     verbe = "seraient envoyés" if bilan.simulation else "envoyés"
     print(f"  Fichiers {verbe} à la corbeille : {bilan.nb_envoyes}")
-    libere = "Espace qui serait libéré" if bilan.simulation else "Espace libéré"
-    print(f"  {libere} : {formater_taille(bilan.espace_libere)}")
+    envoye = "Serait envoyé à la corbeille" if bilan.simulation else "Envoyé à la corbeille"
+    print(f"  {envoye} : {formater_taille(bilan.taille_envoyee)}")
+    if bilan.nb_envoyes:
+        print("  (Ces fichiers occupent encore le disque : videz la corbeille "
+              "pour libérer réellement l'espace.)")
     if bilan.ignores:
         print(f"  Fichiers ignorés : {len(bilan.ignores)}")
         for raison, nb in bilan.par_raison().items():
@@ -191,7 +206,9 @@ def nettoyage_interactif(analyses) -> None:
     # 4. Envoi des fichiers à la corbeille.
     if a_nettoyer:
         print("\n=== NETTOYAGE ===")
-        afficher_bilan(nettoyer(a_nettoyer, simulation=False))
+        bilan = nettoyer(a_nettoyer, simulation=False, progression=afficher_progression)
+        print()  # termine la ligne de progression
+        afficher_bilan(bilan)
     print("Détail de chaque action : logs/nettoyage.log")
 
 

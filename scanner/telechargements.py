@@ -7,7 +7,7 @@ from pathlib import Path
 
 from scanner.resultat import Resultat
 from scanner.securite import NiveauRisque
-from scanner.utils import resultats_dossier
+from scanner.utils import Progression, Suivi, resultats_dossier
 
 CATEGORIE = "Vieux téléchargements"
 RISQUE = NiveauRisque.A_VERIFIER
@@ -35,14 +35,24 @@ def dossier_telechargements() -> Path:
 
 
 def analyser(
-    dossier: Path | None = None, jours: int = JOURS_PAR_DEFAUT
+    dossier: Path | None = None,
+    jours: int = JOURS_PAR_DEFAUT,
+    progression: Progression | None = None,
 ) -> list[Resultat]:
-    """Liste les fichiers du dossier non modifiés depuis plus de `jours` jours."""
+    """Liste les fichiers du dossier non modifiés depuis plus de `jours` jours.
+
+    Args:
+        progression : callback optionnel appelé avec (fichiers examinés, total).
+    """
     if dossier is None:
         dossier = dossier_telechargements()
 
     # st_mtime est un « timestamp » : nombre de secondes depuis 1970.
     limite = (datetime.now() - timedelta(days=jours)).timestamp()
-    return resultats_dossier(
-        dossier, CATEGORIE, RISQUE, garder=lambda infos: infos.st_mtime < limite
+    suivi = Suivi(progression)
+    resultats = resultats_dossier(
+        dossier, CATEGORIE, RISQUE,
+        garder=lambda infos: infos.st_mtime < limite, suivi=suivi,
     )
+    suivi.terminer()
+    return resultats

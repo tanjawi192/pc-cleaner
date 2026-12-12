@@ -2,8 +2,9 @@
 
 Deux fonctions publiques :
 - nettoyer(resultats, simulation=True) : envoie des fichiers à la corbeille
-  avec send2trash (jamais de suppression définitive). Par défaut, c'est une
-  SIMULATION : rien n'est touché, on montre seulement ce qui serait fait ;
+  avec send2trash, par lots (jamais de suppression définitive). Par défaut,
+  c'est une SIMULATION : rien n'est touché, on montre seulement ce qui serait
+  fait ;
 - vider_corbeille(confirme=False) : vide la corbeille Windows (définitif),
   uniquement si on lui passe explicitement confirme=True.
 
@@ -29,7 +30,7 @@ import send2trash
 from scanner import corbeille
 from scanner.resultat import Resultat
 from scanner.securite import est_sur
-from scanner.utils import formater_taille
+from scanner.utils import Progression, Suivi, formater_taille
 
 # Journal à la racine du projet : <projet>/logs/nettoyage.log.
 # Lu au moment de l'appel (et non figé à l'import) pour que les tests
@@ -55,13 +56,15 @@ class Bilan:
     Attributs :
         simulation : True si rien n'a été touché.
         envoyes : fichiers envoyés à la corbeille (ou qui le seraient).
-        espace_libere : octets libérés (ou qui le seraient).
+        taille_envoyee : octets envoyés à la corbeille (ou qui le seraient).
+            Attention : ce n'est PAS de l'espace libéré. Les fichiers restent
+            sur le disque tant que la corbeille n'est pas vidée.
         ignores : (chemin, raison) pour chaque fichier non traité.
     """
 
     simulation: bool
     envoyes: list[Path] = field(default_factory=list)
-    espace_libere: int = 0
+    taille_envoyee: int = 0
     ignores: list[tuple[Path, Raison]] = field(default_factory=list)
 
     @property
@@ -98,13 +101,26 @@ def journaliser(chemin: Path | str, taille: int, resultat: str,
 
 
 # --- Envoi à la corbeille -------------------------------------------------------
+# Nombre de fichiers envoyés à send2trash en un seul appel. Chaque appel coûte
+# cher (Windows prépare une opération du shell) : grouper est bien plus rapide
+# que d'appeler send2trash pour chaque fichier.
+TAILLE_LOT = 200
+
+
 def nettoyer(
     resultats: Iterable[Resultat],
     simulation: bool = True,
     afficher: Callable[[str], None] | None = print,
     journal: Path | None = None,
+    progression: Progression | None = None,
+    taille_lot: int = TAILLE_LOT,
 ) -> Bilan:
-    """Envoie les fichiers des résultats à la corbeille, après revérification.
+    """Envoie les fichiers des résultats à la corbeille, par lots, après revérification.
+
+    Chaque fichier passe TOUTES les vérifications de sécurité (_verifier) avant
+    d'entrer dans un lot. Si l'envoi d'un lot échoue (un fichier verrouillé
+    dedans, par exemple), le lot est réessayé fichier par fichier : on trouve
+    ainsi le fautif sans perdre les autres.
 
     Args:
         resultats : éléments trouvés par le scanner et choisis par l'utilisateur.
@@ -113,48 +129,106 @@ def nettoyer(
         afficher : fonction appelée avec une ligne de texte par fichier en
             simulation (print par défaut, None pour ne rien afficher).
         journal : fichier journal (par défaut logs/nettoyage.log).
+        progression : callback optionnel appelé régulièrement avec
+            (résultats traités, total), et une dernière fois avec (total, total).
+        taille_lot : nombre maximal de fichiers par appel à send2trash.
 
     Returns:
-        Un Bilan : fichiers envoyés, espace libéré, fichiers ignorés et pourquoi.
+        Un Bilan : fichiers envoyés, taille envoyée, fichiers ignorés et pourquoi.
     """
+    resultats = list(resultats)  # pour connaître le total dès le départ
     bilan = Bilan(simulation=simulation)
+    suivi = Suivi(progression, total=len(resultats))
     prefixe = "SIMULATION " if simulation else ""
+    lot: list[tuple[Path, int]] = []  # (chemin, taille) vérifiés, en attente
 
     for r in resultats:
         chemin = Path(r.chemin)
         raison, taille = _verifier(r)
 
         if raison is not None:
-            bilan.ignores.append((chemin, raison))
-            journaliser(chemin, taille, f"{prefixe}IGNORÉ ({raison.value})", journal)
+            _ignorer(bilan, chemin, taille, raison, prefixe, journal)
+            suivi.avancer()
             continue
 
         if simulation:
             if afficher is not None:
                 afficher(f"  [simulation] {formater_taille(taille):>10}  {chemin}")
-            bilan.envoyes.append(chemin)
-            bilan.espace_libere += taille
-            journaliser(chemin, taille, "SIMULATION serait envoyé à la corbeille", journal)
+            _envoye(bilan, chemin, taille, "SIMULATION serait envoyé à la corbeille",
+                    journal)
+            suivi.avancer()
             continue
 
+        # Le fichier a passé toutes les vérifications : il peut entrer dans le lot.
+        lot.append((chemin, taille))
+        if len(lot) >= taille_lot:
+            _envoyer_lot(lot, bilan, journal)
+            suivi.avancer(len(lot))
+            lot = []
+
+    if lot:  # dernier lot, incomplet
+        _envoyer_lot(lot, bilan, journal)
+        suivi.avancer(len(lot))
+
+    suivi.terminer()
+    return bilan
+
+
+def _envoyer_lot(lot: list[tuple[Path, int]], bilan: Bilan,
+                 journal: Path | None) -> None:
+    """Envoie un lot de fichiers DÉJÀ VÉRIFIÉS à la corbeille en un seul appel.
+
+    En cas d'échec, réessaie fichier par fichier (voir _envoyer_un_par_un).
+    """
+    try:
+        send2trash.send2trash([str(chemin) for chemin, _ in lot])
+    except OSError:
+        # Un fichier au moins a posé problème. On ne sait pas lequel, ni si
+        # Windows a déjà traité une partie du lot : on reprend un par un.
+        _envoyer_un_par_un(lot, bilan, journal)
+        return
+
+    for chemin, taille in lot:
+        _envoye(bilan, chemin, taille, "envoyé à la corbeille", journal)
+
+
+def _envoyer_un_par_un(lot: list[tuple[Path, int]], bilan: Bilan,
+                       journal: Path | None) -> None:
+    """Repli après l'échec d'un lot : chaque fichier est envoyé séparément."""
+    for chemin, taille in lot:
+        # L'échec du lot a pu être partiel : Windows a peut-être déjà mis
+        # certains fichiers à la corbeille avant de buter sur le fautif.
+        # Un fichier qui existait il y a un instant (vérifié par _verifier)
+        # et qui a disparu a donc, selon toute probabilité, été envoyé par le lot.
+        if not os.path.lexists(chemin):
+            _envoye(bilan, chemin, taille,
+                    "envoyé à la corbeille (pendant le lot)", journal)
+            continue
         try:
             send2trash.send2trash(str(chemin))
         except FileNotFoundError:
-            raison = Raison.INTROUVABLE
+            _ignorer(bilan, chemin, taille, Raison.INTROUVABLE, "", journal)
         except OSError:
             # Fichier ouvert par un programme, accès refusé... : on passe.
             # (send2trash signale ces cas par une OSError ou une sous-classe.)
-            raison = Raison.VERROUILLE
-
-        if raison is not None:
-            bilan.ignores.append((chemin, raison))
-            journaliser(chemin, taille, f"IGNORÉ ({raison.value})", journal)
+            _ignorer(bilan, chemin, taille, Raison.VERROUILLE, "", journal)
         else:
-            bilan.envoyes.append(chemin)
-            bilan.espace_libere += taille
-            journaliser(chemin, taille, "envoyé à la corbeille", journal)
+            _envoye(bilan, chemin, taille, "envoyé à la corbeille", journal)
 
-    return bilan
+
+def _envoye(bilan: Bilan, chemin: Path, taille: int, texte: str,
+            journal: Path | None) -> None:
+    """Note dans le bilan et le journal un fichier envoyé (ou qui le serait)."""
+    bilan.envoyes.append(chemin)
+    bilan.taille_envoyee += taille
+    journaliser(chemin, taille, texte, journal)
+
+
+def _ignorer(bilan: Bilan, chemin: Path, taille: int, raison: Raison,
+             prefixe: str, journal: Path | None) -> None:
+    """Note dans le bilan et le journal un fichier ignoré, avec sa raison."""
+    bilan.ignores.append((chemin, raison))
+    journaliser(chemin, taille, f"{prefixe}IGNORÉ ({raison.value})", journal)
 
 
 def _verifier(r: Resultat) -> tuple[Raison | None, int]:
