@@ -9,20 +9,12 @@ Usage :
 import argparse
 import time
 
-from scanner import corbeille, gros_fichiers, navigateurs, telechargements, temp
+from scanner import corbeille
+from scanner.analyse import CATEGORIES
 from scanner.nettoyeur import Bilan, nettoyer, vider_corbeille
 from scanner.resultat import Resultat
 from scanner.securite import NiveauRisque
 from scanner.utils import formater_taille
-
-# Ordre d'affichage des catégories : (nom, module)
-CATEGORIES = [
-    (temp.CATEGORIE, temp),
-    (navigateurs.CATEGORIE, navigateurs),
-    (corbeille.CATEGORIE, corbeille),
-    (telechargements.CATEGORIE, telechargements),
-    (gros_fichiers.CATEGORIE, gros_fichiers),
-]
 
 # En simulation, nombre maximal de fichiers listés à l'écran
 # (la liste complète est dans logs/nettoyage.log).

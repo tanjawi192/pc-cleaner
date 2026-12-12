@@ -7,6 +7,7 @@ Le module ctypes permet d'appeler cette fonction C depuis Python.
 """
 
 import ctypes
+import subprocess
 from pathlib import Path
 
 from scanner.resultat import Resultat
@@ -51,7 +52,7 @@ def analyser(progression: Progression | None = None) -> list[Resultat]:
 
     return [
         Resultat(
-            chemin=Path(r"C:\$Recycle.Bin"),
+            chemin=Path(r"C:\$Recycle.Bin"),  # chemin indicatif, jamais supprimé
             taille=infos.i64Size,
             date_modif=None,  # pas de date unique pour un ensemble
             categorie=CATEGORIE,
@@ -59,3 +60,12 @@ def analyser(progression: Progression | None = None) -> list[Resultat]:
             nb_fichiers=infos.i64NumItems,
         )
     ]
+
+
+def ouvrir() -> None:
+    """Ouvre la corbeille dans l'Explorateur Windows (ne modifie rien).
+
+    « shell:RecycleBinFolder » est un raccourci de Windows qui désigne la
+    corbeille, quel que soit le disque.
+    """
+    subprocess.Popen(["explorer.exe", "shell:RecycleBinFolder"])
