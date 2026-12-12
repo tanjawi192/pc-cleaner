@@ -1,0 +1,46 @@
+"""Catégorie « Vieux téléchargements » : fichiers non modifiés depuis 90 jours."""
+
+import os
+import winreg
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from scanner.resultat import Resultat
+from scanner.utils import resultats_dossier
+
+CATEGORIE = "Vieux téléchargements"
+JOURS_PAR_DEFAUT = 90
+
+# Identifiant Windows du dossier « Téléchargements » (FOLDERID_Downloads)
+_GUID_TELECHARGEMENTS = "{374DE290-123F-4565-9164-39C4925E467B}"
+
+
+def dossier_telechargements() -> Path:
+    """Trouve le dossier Téléchargements, même s'il a été déplacé.
+
+    L'utilisateur peut déplacer ce dossier (ex. sur D:\\). Son vrai
+    emplacement est inscrit dans le registre ; s'il est introuvable,
+    on revient à ~\\Downloads.
+    """
+    cle = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, cle) as registre:
+            valeur, _ = winreg.QueryValueEx(registre, _GUID_TELECHARGEMENTS)
+            # La valeur peut contenir %USERPROFILE% : on remplace la variable.
+            return Path(os.path.expandvars(valeur))
+    except OSError:
+        return Path.home() / "Downloads"
+
+
+def analyser(
+    dossier: Path | None = None, jours: int = JOURS_PAR_DEFAUT
+) -> list[Resultat]:
+    """Liste les fichiers du dossier non modifiés depuis plus de `jours` jours."""
+    if dossier is None:
+        dossier = dossier_telechargements()
+
+    # st_mtime est un « timestamp » : nombre de secondes depuis 1970.
+    limite = (datetime.now() - timedelta(days=jours)).timestamp()
+    return resultats_dossier(
+        dossier, CATEGORIE, garder=lambda infos: infos.st_mtime < limite
+    )
