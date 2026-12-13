@@ -9,7 +9,7 @@ Usage :
 import argparse
 import time
 
-from scanner import corbeille
+from scanner import corbeille, nettoyeur
 from scanner.analyse import CATEGORIES
 from scanner.nettoyeur import Bilan, nettoyer, vider_corbeille
 from scanner.resultat import Resultat
@@ -125,7 +125,7 @@ def _afficheur_limite():
         if compteur["n"] <= MAX_LIGNES_SIMULATION:
             print(texte)
         elif compteur["n"] == MAX_LIGNES_SIMULATION + 1:
-            print("  ... (liste complète dans logs/nettoyage.log)")
+            print(f"  ... (liste complète dans {nettoyeur.CHEMIN_JOURNAL})")
 
     return afficher
 
@@ -205,7 +205,7 @@ def nettoyage_interactif(analyses) -> None:
         bilan = nettoyer(a_nettoyer, simulation=False, progression=afficher_progression)
         print()  # termine la ligne de progression
         afficher_bilan(bilan)
-    print("Détail de chaque action : logs/nettoyage.log")
+    print(f"Détail de chaque action : {nettoyeur.CHEMIN_JOURNAL}")
 
 
 def main() -> None:

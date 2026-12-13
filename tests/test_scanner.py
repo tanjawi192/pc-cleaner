@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from scanner import gros_fichiers, incomplets, navigateurs, telechargements, utils
+from scanner import gros_fichiers, incomplets, navigateurs, telechargements, temp, utils
 from scanner.securite import NiveauRisque
 from scanner.utils import (commande_emplacement, formater_nombre, formater_taille,
                            ouvrir_emplacement, pluriel, taille_dossier)
@@ -166,3 +166,28 @@ def test_analyse_progression_sur_tous_les_modules(tmp_path):
         appels = []
         module.analyser(*args, progression=lambda f, t: appels.append((f, t)))
         assert appels == [(0, 0)]  # dossier vide : 0 fichier examiné
+
+
+# --- Droits : dossier inaccessible ----------------------------------------------
+def test_temp_ignore_un_dossier_inaccessible(tmp_path, monkeypatch):
+    # Sans droits administrateur, C:\\Windows\\Temp refuse l'accès. On simule
+    # ce refus sur un dossier de tmp_path : os.scandir (utilisé par
+    # Path.walk) lève PermissionError pour lui.
+    _creer(tmp_path / "temp_utilisateur" / "a.tmp", 10)
+    interdit = tmp_path / "windows_temp"
+    _creer(interdit / "b.tmp", 10)
+
+    vrai_scandir = os.scandir
+
+    def faux_scandir(chemin="."):
+        if Path(chemin) == interdit:
+            raise PermissionError(5, "Accès refusé", str(chemin))
+        return vrai_scandir(chemin)
+
+    monkeypatch.setattr(os, "scandir", faux_scandir)
+    resultats = temp.analyser(dossiers=[tmp_path / "temp_utilisateur", interdit])
+    assert [r.chemin.name for r in resultats] == ["a.tmp"]  # pas de plantage
+
+
+def test_temp_ignore_un_dossier_absent(tmp_path):
+    assert temp.analyser(dossiers=[tmp_path / "absent"]) == []

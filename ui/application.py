@@ -8,6 +8,7 @@ Le travail lui-même (analyse, nettoyage) est fait par le paquet scanner ;
 ce fichier ne fait que l'appeler et afficher où on en est.
 """
 
+import ctypes
 from tkinter import messagebox
 
 import customtkinter as ctk
@@ -31,6 +32,7 @@ class Application(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("PC Cleaner")
+        style.poser_icone(self)
         self.geometry(f"{LARGEUR}x{HAUTEUR}")
         self.minsize(820, 440)
 
@@ -235,6 +237,13 @@ class Application(ctk.CTk):
 
 def lancer() -> None:
     """Point d'entrée de l'interface."""
+    # Lancé avec python.exe, Windows regrouperait la fenêtre sous l'icône de
+    # Python dans la barre des tâches. Un identifiant d'application à nous
+    # lui fait afficher notre propre icône (inutile mais sans effet en .exe).
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PCCleaner")
+    except (AttributeError, OSError):
+        pass
     ctk.set_appearance_mode("system")  # suit le thème de Windows au départ
     ctk.set_default_color_theme("blue")
     Application().mainloop()

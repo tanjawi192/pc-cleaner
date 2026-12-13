@@ -17,7 +17,12 @@ pc-cleaner/
 ├── scanner/          # Logique de recherche des fichiers (sans interface)
 ├── ui/               # Interface graphique CustomTkinter
 ├── tests/            # Tests automatisés (pytest)
-└── requirements.txt  # Dépendances
+├── assets/           # Icône de l'application
+├── outils/           # Scripts de développement (création de l'icône)
+├── PCCleaner.spec    # Recette PyInstaller de l'exécutable
+├── build.ps1         # Construit l'exécutable
+├── requirements.txt      # Dépendances de l'application
+└── requirements-dev.txt  # Outils de développement (PyInstaller, Pillow)
 ```
 
 ## Installation
@@ -39,3 +44,14 @@ python main.py
 ```powershell
 pytest
 ```
+
+## Exécutable Windows
+
+```powershell
+pip install -r requirements-dev.txt
+.\build.ps1
+```
+
+Le résultat est le dossier `dist\PCCleaner\` (à copier en entier) :
+`PCCleaner.exe` se lance sans Python et sans droits administrateur.
+En .exe, le journal est écrit dans `%LOCALAPPDATA%\PCCleaner\logs\nettoyage.log`.

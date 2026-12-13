@@ -25,6 +25,7 @@ def _preparer_fenetre(fenetre: ctk.CTkToplevel, parent, titre: str,
     """Réglages communs : titre, taille, au-dessus de la fenêtre principale."""
     fenetre.title(titre)
     fenetre.geometry(taille)
+    style.poser_icone(fenetre)
     fenetre.transient(parent)  # reste devant la fenêtre principale
     # Sous Windows, une CTkToplevel peut s'ouvrir derrière la fenêtre
     # principale : on la ramène devant juste après son affichage.

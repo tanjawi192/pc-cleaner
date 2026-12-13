@@ -359,3 +359,16 @@ def test_vider_corbeille_avec_confirmation(faux_vidage, tmp_path):
     assert vider_corbeille(confirme=True, journal=journal) is True
     assert faux_vidage == [True]  # appelé une fois (le faux, pas le vrai)
     assert "CORBEILLE VIDÉE" in journal.read_text(encoding="utf-8")
+
+
+# --- Emplacement du journal -----------------------------------------------------
+def test_journal_dans_le_projet_avec_python():
+    dossier = nettoyeur.dossier_journal(exe=False)
+    assert dossier == Path(nettoyeur.__file__).resolve().parent.parent / "logs"
+
+
+def test_journal_dans_localappdata_en_exe(monkeypatch, tmp_path):
+    # Faux %LOCALAPPDATA% : on ne touche pas au vrai. Rien n'est créé ici,
+    # dossier_journal() ne fait que calculer le chemin.
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert nettoyeur.dossier_journal(exe=True) == tmp_path / "PCCleaner" / "logs"

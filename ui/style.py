@@ -2,7 +2,13 @@
 
 Une couleur peut être un tuple (clair, sombre) : CustomTkinter choisit
 automatiquement la bonne selon le thème actif.
+
+Contient aussi l'icône de l'application, partagée par toutes les fenêtres.
 """
+
+import sys
+import tkinter
+from pathlib import Path
 
 import customtkinter as ctk
 
@@ -44,6 +50,33 @@ ICONE_PAR_DEFAUT = "•"
 
 def icone(categorie: str) -> str:
     return ICONES.get(categorie, ICONE_PAR_DEFAUT)
+
+
+# --- Icône ----------------------------------------------------------------------
+def ressource(chemin_relatif: str) -> Path:
+    """Chemin d'un fichier fourni avec l'application (icône...).
+
+    Avec Python, c'est relatif à la racine du projet. Dans le .exe, PyInstaller
+    range ces fichiers dans un dossier qu'il indique dans sys._MEIPASS
+    (le sous-dossier _internal à côté de PCCleaner.exe).
+    """
+    racine = getattr(sys, "_MEIPASS", None) or Path(__file__).resolve().parent.parent
+    return Path(racine) / chemin_relatif
+
+
+CHEMIN_ICONE = ressource("assets/icone.ico")
+
+
+def poser_icone(fenetre) -> None:
+    """Met l'icône de PC Cleaner sur une fenêtre (principale ou secondaire).
+
+    Sans cet appel, CustomTkinter pose sa propre icône. Si le fichier
+    manque, on garde l'icône par défaut plutôt que de planter.
+    """
+    try:
+        fenetre.iconbitmap(str(CHEMIN_ICONE))
+    except tkinter.TclError:
+        pass
 
 
 def police_titre(taille: int = 28) -> ctk.CTkFont:

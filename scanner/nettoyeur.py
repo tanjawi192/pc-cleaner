@@ -8,7 +8,7 @@ Deux fonctions publiques :
 - vider_corbeille(confirme=False) : vide la corbeille Windows (définitif),
   uniquement si on lui passe explicitement confirme=True.
 
-Chaque action est écrite dans un journal (logs/nettoyage.log).
+Chaque action est écrite dans un journal (voir dossier_journal()).
 
 Défense en profondeur : même si le scanner a déjà filtré les chemins, on
 revérifie tout juste avant d'agir (est_sur(), niveau de risque, type de
@@ -18,6 +18,7 @@ seule, provoquer la suppression d'un fichier interdit.
 
 import ctypes
 import os
+import sys
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -32,10 +33,33 @@ from scanner.resultat import Resultat
 from scanner.securite import est_sur
 from scanner.utils import Progression, Suivi, formater_taille
 
-# Journal à la racine du projet : <projet>/logs/nettoyage.log.
+NOM_APPLICATION = "PCCleaner"
+
+
+def dossier_journal(exe: bool | None = None) -> Path:
+    """Dossier du journal, selon la façon dont l'application est lancée.
+
+    - avec Python (python main.py) : <projet>/logs, pratique pour développer ;
+    - en .exe (PyInstaller) : %LOCALAPPDATA%\\PCCleaner\\logs. Une fois
+      installé (ex. dans C:\\Program Files), le dossier du programme n'est
+      pas modifiable sans droits administrateur, alors que le dossier
+      %LOCALAPPDATA% de l'utilisateur l'est toujours.
+
+    Args:
+        exe : True si on tourne en .exe. Par défaut, on le détecte :
+            PyInstaller ajoute l'attribut sys.frozen (« programme figé »).
+    """
+    if exe is None:
+        exe = getattr(sys, "frozen", False)
+    if exe:
+        base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+        return Path(base) / NOM_APPLICATION / "logs"
+    return Path(__file__).resolve().parent.parent / "logs"
+
+
 # Lu au moment de l'appel (et non figé à l'import) pour que les tests
 # puissent le rediriger vers tmp_path.
-CHEMIN_JOURNAL = Path(__file__).resolve().parent.parent / "logs" / "nettoyage.log"
+CHEMIN_JOURNAL = dossier_journal() / "nettoyage.log"
 
 
 class Raison(Enum):
@@ -128,7 +152,7 @@ def nettoyer(
             on affiche seulement ce qui serait envoyé à la corbeille.
         afficher : fonction appelée avec une ligne de texte par fichier en
             simulation (print par défaut, None pour ne rien afficher).
-        journal : fichier journal (par défaut logs/nettoyage.log).
+        journal : fichier journal (par défaut CHEMIN_JOURNAL).
         progression : callback optionnel appelé régulièrement avec
             (résultats traités, total), et une dernière fois avec (total, total).
         taille_lot : nombre maximal de fichiers par appel à send2trash.

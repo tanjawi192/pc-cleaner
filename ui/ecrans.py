@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 import customtkinter as ctk
 
+from scanner import nettoyeur
 from scanner.analyse import Analyse
 from scanner.nettoyeur import Bilan
 from scanner.utils import formater_nombre, formater_taille, pluriel
@@ -228,7 +229,7 @@ class EcranBilan(ctk.CTkFrame):
         if corbeille_videe is True:
             resume.append("Corbeille vidée définitivement (avant l'envoi des fichiers).")
         elif corbeille_videe is False:
-            resume.append("Échec du vidage de la corbeille (voir logs/nettoyage.log).")
+            resume.append("Échec du vidage de la corbeille (voir le journal ci-dessous).")
         ctk.CTkLabel(self, text="\n".join(resume), justify="left").pack(
             anchor="w", padx=24)
 
@@ -265,7 +266,8 @@ class EcranBilan(ctk.CTkFrame):
         pied.pack(fill="x", padx=24, pady=14)
         ctk.CTkButton(pied, text="Retour à l'accueil", command=sur_accueil,
                       height=40).pack(side="right")
-        ctk.CTkLabel(pied, text="Détail de chaque action : logs/nettoyage.log",
+        # Le journal n'est pas au même endroit en .exe : on affiche le vrai chemin.
+        ctk.CTkLabel(pied, text=f"Détail de chaque action : {nettoyeur.CHEMIN_JOURNAL}",
                      text_color=style.TEXTE_DISCRET).pack(side="left")
 
     @staticmethod
