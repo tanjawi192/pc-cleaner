@@ -16,19 +16,23 @@ from scanner import corbeille
 from scanner.analyse import CATEGORIES, Analyse, analyser_tout, preparer_nettoyage
 from scanner.nettoyeur import nettoyer, vider_corbeille
 from scanner.resultat import Resultat
-from scanner.utils import formater_taille
+from scanner.utils import formater_nombre, formater_taille, pluriel
 from ui import style
 from ui.dialogues import demander_confirmation
 from ui.ecrans import EcranAccueil, EcranBilan, EcranProgression, EcranResultats
 from ui.taches import TacheArrierePlan
 
 
+# Taille de la fenêtre au démarrage (avant mise à l'échelle Windows).
+LARGEUR, HAUTEUR = 960, 620
+
+
 class Application(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("PC Cleaner")
-        self.geometry("960x620")
-        self.minsize(820, 520)
+        self.geometry(f"{LARGEUR}x{HAUTEUR}")
+        self.minsize(820, 440)
 
         self.ecran: ctk.CTkFrame | None = None
         self.nettoyage_en_cours = False
@@ -86,7 +90,8 @@ class Application(ctk.CTk):
             ecran.afficher(
                 indice / nb_categories,
                 f"{nom} ({indice + 1}/{nb_categories})",
-                f"{fait} fichiers examinés" if fait else "",
+                (f"{pluriel(fait, 'fichier')} "
+                 f"{'examiné' if fait < 2 else 'examinés'}") if fait else "",
             )
 
         def fin(analyses: list[Analyse]) -> None:
@@ -108,6 +113,7 @@ class Application(ctk.CTk):
             sur_nettoyer=self.confirmer_nettoyage,
             sur_reanalyser=self.lancer_analyse,
         ))
+        self._ajuster_hauteur()
 
     # --- 4. Confirmation(s) -----------------------------------------------------
     def confirmer_nettoyage(self, choisies: list[Analyse]) -> None:
@@ -116,7 +122,8 @@ class Application(ctk.CTk):
         taille = formater_taille(sum(r.taille for r in a_envoyer))
         contenu_corbeille = next((a for a in choisies if a.est_corbeille), None)
 
-        message = (f"{nb} fichier(s), {taille}, vont être envoyés à la corbeille.\n"
+        verbe = "va être envoyé" if nb < 2 else "vont être envoyés"
+        message = (f"{pluriel(nb, 'fichier')}, {taille}, {verbe} à la corbeille.\n"
                    "Vous pourrez les récupérer depuis la corbeille.")
         if vider:
             message += ("\n\nLa corbeille est aussi cochée : son vidage vous sera "
@@ -130,8 +137,9 @@ class Application(ctk.CTk):
         if vider:
             vider = demander_confirmation(
                 self, "Vider la corbeille : DÉFINITIF",
-                (f"ATTENTION : la corbeille contient {contenu_corbeille.nb_fichiers} "
-                 f"élément(s) ({formater_taille(contenu_corbeille.taille)}).\n\n"
+                (f"ATTENTION : la corbeille contient "
+                 f"{pluriel(contenu_corbeille.nb_fichiers, 'élément')} "
+                 f"({formater_taille(contenu_corbeille.taille)}).\n\n"
                  "Les vider est DÉFINITIF et IRRÉVERSIBLE : ces fichiers ne "
                  "pourront plus jamais être récupérés.\n\n"
                  "« Ne pas vider » garde la corbeille telle quelle "
@@ -170,7 +178,8 @@ class Application(ctk.CTk):
 
         def montrer(fait: int, total: int | None, etape: str) -> None:
             if total:
-                ecran.afficher(fait / total, etape, f"{fait} / {total} fichiers")
+                ecran.afficher(fait / total, etape,
+                               f"{formater_nombre(fait)} / {pluriel(total, 'fichier')}")
             else:
                 ecran.afficher(0, etape)
 
@@ -182,6 +191,9 @@ class Application(ctk.CTk):
                 sur_ouvrir_corbeille=corbeille.ouvrir,
                 sur_accueil=self.afficher_accueil,
             ))
+            # Le bilan a des onglets extensibles : on rend sa hauteur
+            # d'origine à la fenêtre si l'écran Résultats l'avait réduite.
+            self._ajuster_hauteur(minimum=HAUTEUR)
 
         def erreur(e: BaseException) -> None:
             self.nettoyage_en_cours = False
@@ -191,6 +203,23 @@ class Application(ctk.CTk):
                          sur_fin=fin, sur_erreur=erreur).lancer()
 
     # --- Divers -----------------------------------------------------------------
+    def _ajuster_hauteur(self, minimum: int = 0) -> None:
+        """Donne à la fenêtre la hauteur dont l'écran a besoin (au moins `minimum`).
+
+        winfo_reqheight() est la hauteur « demandée » par le contenu, en vrais
+        pixels. geometry() de CustomTkinter, lui, multiplie par le facteur de
+        mise à l'échelle de Windows (ex. 125 %) : on divise donc d'abord.
+        Si la fenêtre est agrandie (plein écran), on n'y touche pas.
+        """
+        if self.state() == "zoomed":
+            return
+        self.update_idletasks()  # calcule la taille des nouveaux widgets
+        echelle = self._get_window_scaling()
+        hauteur = max(round(self.winfo_reqheight() / echelle), minimum)
+        # Fenêtre pas encore affichée : sa largeur vaut 1, on garde la largeur d'origine.
+        largeur = round(self.winfo_width() / echelle) if self.winfo_ismapped() else LARGEUR
+        self.geometry(f"{largeur}x{hauteur}")
+
     def _erreur(self, e: BaseException) -> None:
         messagebox.showerror("PC Cleaner", f"Une erreur est survenue :\n{e}", parent=self)
         self.afficher_accueil()

@@ -6,9 +6,13 @@ automatiquement la bonne selon le thème actif.
 
 import customtkinter as ctk
 
+from scanner import (corbeille, gros_fichiers, incomplets, navigateurs,
+                     telechargements, temp)
 from scanner.securite import NiveauRisque
 
 VERT = "#2e7d32"
+# Grand chiffre de l'écran Résultats : vert plus clair en thème sombre
+VERT_TITRE = ("#2e7d32", "#66bb6a")
 ORANGE = "#e67e00"
 GRIS = "#757575"
 GRIS_FONCE = "#5a5a5a"
@@ -23,6 +27,23 @@ BADGES = {
     NiveauRisque.A_VERIFIER: ("À vérifier", ORANGE),
     NiveauRisque.SIGNALE_SEULEMENT: ("Signalé seulement", GRIS),
 }
+
+# Icône de chaque catégorie. Ce sont des symboles « simples » (Unicode de
+# base) : les émojis récents (🌐, 📁…) s'affichent mal avec Tk 8.6 sous
+# Windows, alors que ceux-ci viennent de la police Segoe UI Symbol.
+ICONES = {
+    temp.CATEGORIE: "⏳",
+    navigateurs.CATEGORIE: "⚡",
+    corbeille.CATEGORIE: "♻",
+    incomplets.CATEGORIE: "⏸",
+    telechargements.CATEGORIE: "⬇",
+    gros_fichiers.CATEGORIE: "⚖",
+}
+ICONE_PAR_DEFAUT = "•"
+
+
+def icone(categorie: str) -> str:
+    return ICONES.get(categorie, ICONE_PAR_DEFAUT)
 
 
 def police_titre(taille: int = 28) -> ctk.CTkFont:

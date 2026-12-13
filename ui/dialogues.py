@@ -1,16 +1,19 @@
 """Fenêtres secondaires : liste détaillée des fichiers et confirmations.
 
-- FenetreDetails : la liste des fichiers d'une catégorie (lecture seule) ;
+- FenetreDetails : la liste des fichiers d'une catégorie (lecture seule),
+  avec un lien « Ouvrir l'emplacement » par fichier ;
 - demander_confirmation() : une fenêtre « modale » (qui bloque la fenêtre
   principale tant qu'on n'a pas répondu) avec deux boutons ; elle renvoie
   True seulement si l'utilisateur clique sur le bouton de confirmation.
   Fermer la fenêtre par la croix équivaut à « Annuler ».
 """
 
+from pathlib import Path
+
 import customtkinter as ctk
 
 from scanner.analyse import Analyse
-from scanner.utils import formater_taille
+from scanner.utils import formater_nombre, formater_taille, ouvrir_emplacement, pluriel
 from ui import style
 
 # Au-delà, la liste serait lente à afficher et illisible.
@@ -30,51 +33,82 @@ def _preparer_fenetre(fenetre: ctk.CTkToplevel, parent, titre: str,
 
 
 class FenetreDetails(ctk.CTkToplevel):
-    """Affiche les fichiers d'une catégorie, du plus gros au plus petit."""
+    """Affiche les fichiers d'une catégorie, du plus gros au plus petit.
+
+    Chaque ligne commence par un lien « Ouvrir l'emplacement » qui ouvre
+    l'Explorateur avec le fichier sélectionné. Ce sont des liens dans la zone
+    de texte plutôt que de vrais boutons : 2 000 boutons CustomTkinter
+    rendraient la fenêtre très lente, alors qu'un lien ne coûte presque rien.
+    """
+
+    LIEN = "Ouvrir l'emplacement"
 
     def __init__(self, parent, analyse: Analyse):
         super().__init__(parent)
-        _preparer_fenetre(self, parent, f"Détails : {analyse.nom}", "820x520")
+        _preparer_fenetre(self, parent, f"Détails : {analyse.nom}", "960x540")
+        # Chemin du fichier de chaque ligne de texte (ligne 1 -> indice 0).
+        self.chemins: list[Path | None] = []
 
         ctk.CTkLabel(
-            self, text=analyse.nom, font=style.police_titre(20)
+            self, text=f"{style.icone(analyse.nom)}  {analyse.nom}",
+            font=style.police_titre(20),
         ).pack(anchor="w", padx=20, pady=(16, 0))
+        mot = "élément" if analyse.est_corbeille else "fichier"
         ctk.CTkLabel(
             self,
-            text=f"{analyse.nb_fichiers} fichier(s) — {formater_taille(analyse.taille)}",
+            text=f"{pluriel(analyse.nb_fichiers, mot)} — {formater_taille(analyse.taille)}",
         ).pack(anchor="w", padx=20)
 
-        texte = ctk.CTkTextbox(self, font=style.police_mono(), wrap="none")
-        texte.pack(fill="both", expand=True, padx=20, pady=(8, 20))
-        texte.insert("1.0", self._contenu(analyse))
-        texte.configure(state="disabled")  # lecture seule
+        self.texte = ctk.CTkTextbox(self, font=style.police_mono(), wrap="none")
+        self.texte.pack(fill="both", expand=True, padx=20, pady=(8, 20))
+        self._remplir(analyse)
+        self.texte.configure(state="disabled")  # lecture seule
 
-    @staticmethod
-    def _contenu(analyse: Analyse) -> str:
-        """Construit le texte : une ligne par fichier (taille, date, chemin)."""
+    def _remplir(self, analyse: Analyse) -> None:
+        """Écrit une ligne par fichier : lien, taille, date, chemin."""
         if not analyse.resultats:
-            return "Rien n'a été trouvé dans cette catégorie."
+            self.texte.insert("end", "Rien n'a été trouvé dans cette catégorie.")
+            return
         if analyse.est_corbeille:
             r = analyse.resultats[0]
-            return (
-                f"La corbeille contient {r.nb_fichiers} élément(s), "
+            self.texte.insert("end", (
+                f"La corbeille contient {pluriel(r.nb_fichiers, 'élément')}, "
                 f"pour {formater_taille(r.taille)} (tous les disques).\n\n"
                 "Pour voir son contenu, ouvrez-la depuis le Bureau ou "
                 "l'Explorateur Windows.\n"
                 "La vider est DÉFINITIF : vérifiez-la avant de la cocher."
-            )
+            ))
+            return
+
+        # Apparence du lien : bleu souligné, curseur « main » au survol.
+        self.texte.tag_config("lien", foreground="#1f6aa5", underline=True)
+        self.texte.tag_bind("lien", "<Button-1>", self._ouvrir)
+        self.texte.tag_bind("lien", "<Enter>",
+                            lambda _: self.texte.configure(cursor="hand2"))
+        self.texte.tag_bind("lien", "<Leave>",
+                            lambda _: self.texte.configure(cursor="xterm"))
 
         tries = sorted(analyse.resultats, key=lambda r: r.taille, reverse=True)
-        lignes = []
         for r in tries[:MAX_LIGNES_DETAILS]:
             date = r.date_modif.strftime("%d/%m/%Y") if r.date_modif else "—"
-            lignes.append(f"{formater_taille(r.taille):>10}   {date:<10}   {r.chemin}")
+            # Deux morceaux : seul le premier (le lien) porte le tag « lien ».
+            self.texte.insert("end", self.LIEN, "lien")
+            self.texte.insert("end", f"   {formater_taille(r.taille):>10}   "
+                                     f"{date:<10}   {r.chemin}\n")
+            self.chemins.append(r.chemin)
         if len(tries) > MAX_LIGNES_DETAILS:
-            lignes.append(
-                f"\n… et {len(tries) - MAX_LIGNES_DETAILS} autres fichiers "
-                "(les plus petits)."
-            )
-        return "\n".join(lignes)
+            reste = len(tries) - MAX_LIGNES_DETAILS
+            self.texte.insert(
+                "end", f"\n… et {formater_nombre(reste)} "
+                f"{'autre fichier' if reste < 2 else 'autres fichiers'} (les plus petits).")
+
+    def _ouvrir(self, evenement) -> None:
+        """Clic sur un lien : retrouve la ligne cliquée et ouvre l'Explorateur."""
+        # « @x,y » = position de la souris ; on en déduit le numéro de ligne.
+        index = self.texte.index(f"@{evenement.x},{evenement.y}")
+        ligne = int(index.split(".")[0])
+        if 1 <= ligne <= len(self.chemins):
+            ouvrir_emplacement(self.chemins[ligne - 1])
 
 
 class _Confirmation(ctk.CTkToplevel):

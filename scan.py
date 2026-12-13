@@ -14,7 +14,7 @@ from scanner.analyse import CATEGORIES
 from scanner.nettoyeur import Bilan, nettoyer, vider_corbeille
 from scanner.resultat import Resultat
 from scanner.securite import NiveauRisque
-from scanner.utils import formater_taille
+from scanner.utils import formater_nombre, formater_taille, pluriel
 
 # En simulation, nombre maximal de fichiers listés à l'écran
 # (la liste complète est dans logs/nettoyage.log).
@@ -22,13 +22,16 @@ MAX_LIGNES_SIMULATION = 50
 
 
 def afficher_progression(fait: int, total: int | None) -> None:
-    """Callback de progression pour le terminal : « 3200 / 12733 fichiers ».
+    """Callback de progression pour le terminal : « 3 200 / 12 733 fichiers ».
 
     Le « \\r » ramène le curseur en début de ligne : chaque appel réécrit la
     même ligne au lieu d'en ajouter une nouvelle. Si le total est inconnu
     (None, pendant une analyse), on affiche seulement le nombre de fichiers vus.
     """
-    texte = f"{fait} fichiers examinés" if total is None else f"{fait} / {total} fichiers"
+    if total is None:
+        texte = f"{pluriel(fait, 'fichier')} {'examiné' if fait < 2 else 'examinés'}"
+    else:
+        texte = f"{formater_nombre(fait)} / {pluriel(total, 'fichier')}"
     print(f"\r  {texte}   ", end="", flush=True)
 
 
@@ -48,7 +51,7 @@ def analyser_tout() -> list[tuple[str, NiveauRisque, list[Resultat]]]:
 def afficher_tableau(analyses, numeroter: bool = False) -> None:
     """Affiche le tableau des catégories (avec numéros et risque si demandé)."""
     l_num = 4 if numeroter else 0
-    l_nom, l_nb, l_taille, l_risque = 25, 10, 12, 18
+    l_nom, l_nb, l_taille, l_risque = 28, 10, 12, 18
     largeur = l_num + l_nom + l_nb + l_taille + 4 + (l_risque + 2 if numeroter else 0)
     separateur = "-" * largeur
 
@@ -63,11 +66,11 @@ def afficher_tableau(analyses, numeroter: bool = False) -> None:
     for i, (nom, risque, resultats) in enumerate(analyses, start=1):
         nb = sum(r.nb_fichiers for r in resultats)
         taille = formater_taille(sum(r.taille for r in resultats))
-        print(ligne(f"{i}.", nom, nb, taille, risque.value))
+        print(ligne(f"{i}.", nom, formater_nombre(nb), taille, risque.value))
     print(separateur)
     total_nb = sum(r.nb_fichiers for _, _, res in analyses for r in res)
     total_taille = sum(r.taille for _, _, res in analyses for r in res)
-    print(ligne("", "TOTAL", total_nb, formater_taille(total_taille), ""))
+    print(ligne("", "TOTAL", formater_nombre(total_nb), formater_taille(total_taille), ""))
 
 
 # --- Nettoyage interactif -------------------------------------------------------
@@ -130,16 +133,16 @@ def _afficheur_limite():
 def afficher_bilan(bilan: Bilan) -> None:
     """Affiche un bilan de nettoyage ou de simulation."""
     verbe = "seraient envoyés" if bilan.simulation else "envoyés"
-    print(f"  Fichiers {verbe} à la corbeille : {bilan.nb_envoyes}")
+    print(f"  Fichiers {verbe} à la corbeille : {formater_nombre(bilan.nb_envoyes)}")
     envoye = "Serait envoyé à la corbeille" if bilan.simulation else "Envoyé à la corbeille"
     print(f"  {envoye} : {formater_taille(bilan.taille_envoyee)}")
     if bilan.nb_envoyes:
         print("  (Ces fichiers occupent encore le disque : videz la corbeille "
               "pour libérer réellement l'espace.)")
     if bilan.ignores:
-        print(f"  Fichiers ignorés : {len(bilan.ignores)}")
+        print(f"  Fichiers ignorés : {formater_nombre(len(bilan.ignores))}")
         for raison, nb in bilan.par_raison().items():
-            print(f"    - {nb} : {raison.value}")
+            print(f"    - {formater_nombre(nb)} : {raison.value}")
 
 
 def confirmer(question: str) -> bool:
@@ -169,7 +172,8 @@ def nettoyage_interactif(analyses) -> None:
         contenu = next(res for n, _, res in analyses if n == corbeille.CATEGORIE)
         nb = sum(r.nb_fichiers for r in contenu)
         taille = formater_taille(sum(r.taille for r in contenu))
-        print(f"  Corbeille : {nb} éléments ({taille}) seraient supprimés DÉFINITIVEMENT.")
+        print(f"  Corbeille : {pluriel(nb, 'élément')} ({taille}) "
+              f"{'serait supprimé' if nb < 2 else 'seraient supprimés'} DÉFINITIVEMENT.")
 
     if simulation.nb_envoyes == 0 and not vider:
         print("Rien à nettoyer.")

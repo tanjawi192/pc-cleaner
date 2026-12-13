@@ -2,12 +2,14 @@
 
 - parcours de dossiers tolérant aux erreurs (fichiers verrouillés, accès refusé) ;
 - calcul de la taille d'un dossier ;
-- formatage d'une taille en texte lisible.
+- ouverture de l'Explorateur sur un fichier (lecture seule) ;
+- formatage d'une taille, d'un nombre et d'un pluriel en texte lisible.
 
 La vérification des chemins interdits est dans securite.py.
 """
 
 import os
+import subprocess
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -121,21 +123,21 @@ def resultats_dossier(
     categorie: str,
     risque: NiveauRisque,
     exclusions: set[str] | None = None,
-    garder: Callable[[os.stat_result], bool] | None = None,
+    garder: Callable[[Path, os.stat_result], bool] | None = None,
     suivi: Suivi | None = None,
 ) -> list[Resultat]:
     """Crée un Resultat pour chaque fichier autorisé contenu dans un dossier.
 
     Args:
         risque : niveau de risque à attribuer à chaque Resultat.
-        garder : fonction optionnelle qui reçoit les infos d'un fichier
-            (taille, dates...) et renvoie True s'il faut le garder. Elle est
-            appliquée AVANT la vérification du chemin, qui est plus coûteuse.
+        garder : fonction optionnelle qui reçoit le chemin et les infos d'un
+            fichier (taille, dates...) et renvoie True s'il faut le garder.
+            Elle est appliquée AVANT la vérification du chemin, plus coûteuse.
         suivi : compteur de progression optionnel (fichiers examinés).
     """
     resultats = []
     for chemin, infos in lister_fichiers(dossier, exclusions, suivi):
-        if garder is not None and not garder(infos):
+        if garder is not None and not garder(chemin, infos):
             continue
         if not est_sur(chemin):
             continue
@@ -149,6 +151,24 @@ def resultats_dossier(
             )
         )
     return resultats
+
+
+# --- Explorateur Windows ------------------------------------------------------
+def commande_emplacement(chemin: Path) -> str:
+    """Commande qui ouvre l'Explorateur avec le fichier sélectionné.
+
+    « explorer /select,"chemin" » ouvre le dossier parent et surligne le
+    fichier. Les guillemets protègent les chemins contenant des espaces ;
+    un nom de fichier Windows ne peut pas contenir de guillemet.
+    """
+    return f'explorer.exe /select,"{chemin}"'
+
+
+def ouvrir_emplacement(chemin: Path) -> None:
+    """Ouvre l'Explorateur sur le fichier (ne modifie rien sur le disque)."""
+    # Une chaîne (et non une liste) : Python ne doit pas réécrire les
+    # guillemets, car l'Explorateur attend exactement /select,"chemin".
+    subprocess.Popen(commande_emplacement(chemin))
 
 
 # --- Formatage ----------------------------------------------------------------
@@ -170,3 +190,21 @@ def formater_taille(octets: int) -> str:
     if unite == "o":
         return f"{int(valeur)} o"
     return f"{valeur:.1f} {unite}".replace(".", ",")
+
+
+def formater_nombre(n: int) -> str:
+    """Écrit un nombre avec une espace entre les milliers, ex. 11330 -> "11 330".
+
+    f"{n:,}" donne "11,330" (séparateur anglais) : on remplace la virgule.
+    """
+    return f"{n:,}".replace(",", " ")
+
+
+def pluriel(n: int, singulier: str, mot_pluriel: str | None = None) -> str:
+    """Nombre suivi du mot accordé, ex. "1 fichier", "11 330 fichiers".
+
+    En français, 0 et 1 sont au singulier (« 0 fichier »). Par défaut le
+    pluriel est le singulier suivi d'un « s ».
+    """
+    mot = singulier if abs(n) < 2 else (mot_pluriel or singulier + "s")
+    return f"{formater_nombre(n)} {mot}"

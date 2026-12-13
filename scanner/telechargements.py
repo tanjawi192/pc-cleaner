@@ -16,6 +16,16 @@ JOURS_PAR_DEFAUT = 90
 # Identifiant Windows du dossier « Téléchargements » (FOLDERID_Downloads)
 _GUID_TELECHARGEMENTS = "{374DE290-123F-4565-9164-39C4925E467B}"
 
+# Extensions des téléchargements inachevés (en minuscules). Ces fichiers ont
+# leur propre catégorie (incomplets.py) : on les exclut d'ici pour ne pas les
+# compter deux fois dans les totaux.
+EXTENSIONS_INCOMPLETS = {".crdownload", ".part", ".partial"}
+
+
+def est_incomplet(chemin: Path) -> bool:
+    """Vrai si le nom du fichier a une extension de téléchargement inachevé."""
+    return chemin.suffix.lower() in EXTENSIONS_INCOMPLETS
+
 
 def dossier_telechargements() -> Path:
     """Trouve le dossier Téléchargements, même s'il a été déplacé.
@@ -41,6 +51,8 @@ def analyser(
 ) -> list[Resultat]:
     """Liste les fichiers du dossier non modifiés depuis plus de `jours` jours.
 
+    Les téléchargements incomplets en sont exclus (catégorie à part).
+
     Args:
         progression : callback optionnel appelé avec (fichiers examinés, total).
     """
@@ -52,7 +64,9 @@ def analyser(
     suivi = Suivi(progression)
     resultats = resultats_dossier(
         dossier, CATEGORIE, RISQUE,
-        garder=lambda infos: infos.st_mtime < limite, suivi=suivi,
+        garder=lambda chemin, infos: (infos.st_mtime < limite
+                                      and not est_incomplet(chemin)),
+        suivi=suivi,
     )
     suivi.terminer()
     return resultats

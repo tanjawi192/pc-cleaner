@@ -35,7 +35,7 @@ def analyser(
     suivi = Suivi(progression)
     resultats = resultats_dossier(
         dossier, CATEGORIE, RISQUE, EXCLUSIONS,
-        garder=lambda infos: infos.st_size > seuil, suivi=suivi,
+        garder=lambda _chemin, infos: infos.st_size > seuil, suivi=suivi,
     )
     suivi.terminer()
     # Les plus gros en premier : plus pratique à lire.

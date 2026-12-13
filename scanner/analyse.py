@@ -11,7 +11,8 @@ Logique pure, partagée par le terminal (scan.py) et l'interface (ui/) :
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from scanner import corbeille, gros_fichiers, navigateurs, telechargements, temp
+from scanner import (corbeille, gros_fichiers, incomplets, navigateurs,
+                     telechargements, temp)
 from scanner.resultat import Resultat
 from scanner.securite import NiveauRisque
 
@@ -20,6 +21,7 @@ CATEGORIES = [
     (temp.CATEGORIE, temp),
     (navigateurs.CATEGORIE, navigateurs),
     (corbeille.CATEGORIE, corbeille),
+    (incomplets.CATEGORIE, incomplets),
     (telechargements.CATEGORIE, telechargements),
     (gros_fichiers.CATEGORIE, gros_fichiers),
 ]

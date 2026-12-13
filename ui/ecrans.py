@@ -16,7 +16,7 @@ import customtkinter as ctk
 
 from scanner.analyse import Analyse
 from scanner.nettoyeur import Bilan
-from scanner.utils import formater_taille
+from scanner.utils import formater_nombre, formater_taille, pluriel
 from ui import style
 from ui.dialogues import FenetreDetails
 
@@ -74,7 +74,11 @@ class EcranProgression(ctk.CTkFrame):
 
 # --- 3. Résultats ---------------------------------------------------------------
 class EcranResultats(ctk.CTkFrame):
-    """Une ligne par catégorie ; le total sélectionné se met à jour en direct."""
+    """Une ligne par catégorie ; l'espace récupérable se met à jour en direct.
+
+    La liste n'est pas défilante : il n'y a que quelques catégories, et la
+    fenêtre ajuste sa hauteur à l'écran (voir Application._ajuster_hauteur).
+    """
 
     def __init__(self, parent, analyses: list[Analyse],
                  sur_nettoyer: Callable[[list[Analyse]], None],
@@ -85,17 +89,18 @@ class EcranResultats(ctk.CTkFrame):
         # Une variable par catégorie cochable : True = cochée.
         self.coches: dict[str, ctk.BooleanVar] = {}
 
-        # En-tête : titre + total sélectionné
-        entete = ctk.CTkFrame(self, fg_color="transparent")
-        entete.pack(fill="x", padx=24, pady=(10, 6))
-        ctk.CTkLabel(entete, text="Résultats de l'analyse",
-                     font=style.police_titre(22)).pack(side="left")
-        self.total = ctk.CTkLabel(entete, text="", font=style.police_titre(16))
-        self.total.pack(side="right")
+        # En-tête : titre, puis le grand chiffre de l'espace récupérable
+        ctk.CTkLabel(self, text="Résultats de l'analyse",
+                     font=style.police_titre(22)).pack(anchor="w", padx=24, pady=(4, 0))
+        self.total = ctk.CTkLabel(self, text="", font=style.police_titre(40),
+                                  text_color=style.VERT_TITRE)
+        self.total.pack(anchor="w", padx=24)
+        self.detail_total = ctk.CTkLabel(self, text="", text_color=style.TEXTE_DISCRET)
+        self.detail_total.pack(anchor="w", padx=24, pady=(0, 8))
 
-        liste = ctk.CTkScrollableFrame(self)
-        liste.pack(fill="both", expand=True, padx=24)
-        liste.grid_columnconfigure(1, weight=1)
+        liste = ctk.CTkFrame(self)
+        liste.pack(fill="x", padx=24)
+        liste.grid_columnconfigure(2, weight=1)
         for ligne, analyse in enumerate(analyses):
             self._ajouter_ligne(liste, ligne, analyse)
 
@@ -119,7 +124,7 @@ class EcranResultats(ctk.CTkFrame):
         self._maj_total()
 
     def _ajouter_ligne(self, liste, ligne: int, analyse: Analyse) -> None:
-        """Case | nom (+ explication) | nb fichiers | taille | badge | Détails."""
+        """Case | icône | nom (+ explication) | nb fichiers | taille | badge | Détails."""
         pad = {"pady": 8, "padx": 6}
 
         # Colonne 0 : case à cocher, sauf pour « signalé seulement »
@@ -134,9 +139,13 @@ class EcranResultats(ctk.CTkFrame):
                 self.coches[analyse.nom] = var
             case.grid(row=ligne, column=0, **pad)
 
-        # Colonne 1 : nom, avec une explication en dessous si besoin
+        # Colonne 1 : icône de la catégorie
+        ctk.CTkLabel(liste, text=style.icone(analyse.nom), width=30,
+                     font=ctk.CTkFont(size=22)).grid(row=ligne, column=1, pady=8)
+
+        # Colonne 2 : nom, avec une explication en dessous si besoin
         bloc = ctk.CTkFrame(liste, fg_color="transparent")
-        bloc.grid(row=ligne, column=1, sticky="w", **pad)
+        bloc.grid(row=ligne, column=2, sticky="w", **pad)
         ctk.CTkLabel(bloc, text=analyse.nom, font=style.police_titre(15),
                      anchor="w").pack(anchor="w")
         explication = self._explication(analyse)
@@ -144,21 +153,23 @@ class EcranResultats(ctk.CTkFrame):
             ctk.CTkLabel(bloc, text=explication, text_color=style.TEXTE_DISCRET,
                          anchor="w", font=ctk.CTkFont(size=12)).pack(anchor="w")
 
-        ctk.CTkLabel(liste, text=f"{analyse.nb_fichiers} fichier(s)", width=110,
-                     anchor="e").grid(row=ligne, column=2, **pad)
+        nb = pluriel(analyse.nb_fichiers,
+                     "élément" if analyse.est_corbeille else "fichier")
+        ctk.CTkLabel(liste, text=nb, width=130, anchor="e").grid(
+            row=ligne, column=3, **pad)
         ctk.CTkLabel(liste, text=formater_taille(analyse.taille), width=90,
                      anchor="e", font=style.police_titre(14)).grid(
-            row=ligne, column=3, **pad)
+            row=ligne, column=4, **pad)
 
         texte, couleur = style.BADGES[analyse.risque]
         ctk.CTkLabel(liste, text=texte, fg_color=couleur, text_color="white",
-                     corner_radius=8, width=130).grid(row=ligne, column=4, **pad)
+                     corner_radius=8, width=130).grid(row=ligne, column=5, **pad)
 
         ctk.CTkButton(
             liste, text="Détails", width=80,
             command=lambda a=analyse: FenetreDetails(self, a),
             state="normal" if analyse.resultats else "disabled",
-        ).grid(row=ligne, column=5, **pad)
+        ).grid(row=ligne, column=6, **pad)
 
     @staticmethod
     def _explication(analyse: Analyse) -> str:
@@ -181,8 +192,14 @@ class EcranResultats(ctk.CTkFrame):
         choisies = self.selection()
         nb = sum(a.nb_fichiers for a in choisies)
         taille = sum(a.taille for a in choisies)
-        self.total.configure(
-            text=f"Sélection : {nb} fichier(s) — {formater_taille(taille)}")
+        accord = "récupérable" if taille < 2 else "récupérables"  # « 0 o récupérable »
+        self.total.configure(text=f"{formater_taille(taille)} {accord}")
+        if choisies:
+            self.detail_total.configure(
+                text=(f"Sélection : {pluriel(len(choisies), 'catégorie')}, "
+                      f"{pluriel(nb, 'fichier')}"))
+        else:
+            self.detail_total.configure(text="Cochez les catégories à nettoyer.")
         self.bouton_nettoyer.configure(state="normal" if choisies else "disabled")
 
     def _nettoyer(self) -> None:
@@ -204,10 +221,10 @@ class EcranBilan(ctk.CTkFrame):
         ctk.CTkLabel(self, text="Nettoyage terminé",
                      font=style.police_titre(22)).pack(anchor="w", padx=24, pady=(10, 4))
 
-        resume = [f"Envoyés à la corbeille : {bilan.nb_envoyes} fichier(s), "
+        resume = [f"Envoyés à la corbeille : {pluriel(bilan.nb_envoyes, 'fichier')}, "
                   f"{formater_taille(bilan.taille_envoyee)}"]
         if bilan.ignores:
-            resume.append(f"Fichiers ignorés : {len(bilan.ignores)}")
+            resume.append(f"Fichiers ignorés : {formater_nombre(len(bilan.ignores))}")
         if corbeille_videe is True:
             resume.append("Corbeille vidée définitivement (avant l'envoi des fichiers).")
         elif corbeille_videe is False:
@@ -232,12 +249,12 @@ class EcranBilan(ctk.CTkFrame):
         # Deux onglets : la liste des envoyés et celle des ignorés.
         onglets = ctk.CTkTabview(self)
         onglets.pack(fill="both", expand=True, padx=24)
-        envoyes = onglets.add(f"Envoyés ({bilan.nb_envoyes})")
-        ignores = onglets.add(f"Ignorés ({len(bilan.ignores)})")
+        envoyes = onglets.add(f"Envoyés ({formater_nombre(bilan.nb_envoyes)})")
+        ignores = onglets.add(f"Ignorés ({formater_nombre(len(bilan.ignores))})")
         self._remplir(envoyes, [str(c) for c in bilan.envoyes],
                       "Aucun fichier envoyé à la corbeille.")
         if bilan.ignores:
-            par_raison = "\n".join(f"  {nb} : {raison.value}"
+            par_raison = "\n".join(f"  {formater_nombre(nb)} : {raison.value}"
                                    for raison, nb in bilan.par_raison().items())
             ctk.CTkLabel(ignores, text="Par raison :\n" + par_raison,
                          justify="left").pack(anchor="w")
@@ -257,6 +274,8 @@ class EcranBilan(ctk.CTkFrame):
         texte.pack(fill="both", expand=True)
         if len(lignes) > MAX_LIGNES_BILAN:
             reste = len(lignes) - MAX_LIGNES_BILAN
-            lignes = lignes[:MAX_LIGNES_BILAN] + [f"… et {reste} autres (voir le journal)."]
+            lignes = lignes[:MAX_LIGNES_BILAN] + [
+                f"… et {formater_nombre(reste)} {'autre' if reste < 2 else 'autres'} "
+                "(voir le journal)."]
         texte.insert("1.0", "\n".join(lignes) or si_vide)
         texte.configure(state="disabled")
