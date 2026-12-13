@@ -12,12 +12,21 @@ d'apprentissage en développement d'applications.
 
 ## Captures d'écran
 
-<!-- À compléter : ajouter les images dans un dossier docs/ puis les afficher ici, par exemple :
-![Écran d'accueil](docs/accueil.png)
-![Résultats de l'analyse](docs/resultats.png)
--->
+![Écran d'accueil](docs/captures/accueil.png)
 
-*À venir.*
+*L'écran d'accueil : un clic sur « Analyser mon PC » lance la recherche.*
+
+![Résultats de l'analyse en thème sombre](docs/captures/resultats-sombre.png)
+
+*Les résultats de l'analyse en thème sombre : espace récupérable et catégories à cocher.*
+
+![Résultats de l'analyse en thème clair](docs/captures/resultats-clair.png)
+
+*Les mêmes résultats en thème clair.*
+
+![Fenêtre de confirmation](docs/captures/confirmation.png)
+
+*La confirmation demandée avant tout nettoyage : rien ne part à la corbeille sans votre accord.*
 
 ## Fonctionnalités
 
