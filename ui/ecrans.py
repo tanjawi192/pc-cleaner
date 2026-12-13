@@ -20,6 +20,7 @@ from scanner.nettoyeur import Bilan
 from scanner.utils import formater_nombre, formater_taille, pluriel
 from ui import style
 from ui.dialogues import FenetreDetails
+from version import __version__
 
 # Nombre maximal de lignes listées dans le bilan (le journal a tout).
 MAX_LIGNES_BILAN = 1000
@@ -46,6 +47,12 @@ class EcranAccueil(ctk.CTkFrame):
             centre, text="Analyser mon PC", command=sur_analyser,
             width=260, height=56, font=style.police_titre(18),
         ).pack()
+
+        # Numéro de version, discret, collé en bas au centre de l'écran.
+        ctk.CTkLabel(
+            self, text=f"Version {__version__}",
+            text_color=style.TEXTE_DISCRET, font=ctk.CTkFont(size=11),
+        ).place(relx=0.5, rely=1.0, y=-8, anchor="s")
 
 
 # --- 2. Progression (analyse et nettoyage) --------------------------------------
